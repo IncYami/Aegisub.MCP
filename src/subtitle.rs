@@ -16,6 +16,7 @@ mod font_collect;
 mod group;
 mod query;
 mod timed_text;
+mod timing;
 
 pub use ass_creation::create_ass;
 pub use ass_mutation::{
@@ -31,6 +32,7 @@ pub use group::{list_text_groups, replace_text_group};
 pub use query::{EventFilters, get_event_with_diagnostics, list_events_filtered};
 #[cfg(test)]
 pub use query::{get_event_with_context, list_events_with_context};
+pub use timing::{TimingAnalysisOptions, TimingPatch, analyze_timing, apply_timing};
 
 #[derive(Debug)]
 pub struct SubtitleError(String);

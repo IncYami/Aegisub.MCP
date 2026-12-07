@@ -320,6 +320,67 @@ struct CollectFontsArgs {
     destination_path: Option<String>,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct AnalyzeTimingArgs {
+    path: String,
+    #[serde(default)]
+    fps: Option<String>,
+    #[serde(default)]
+    frame_times_ms: Vec<f64>,
+    #[serde(default)]
+    timecodes_path: Option<String>,
+    #[serde(default)]
+    video_path: Option<String>,
+    #[serde(default)]
+    shot_boundary_frames: Vec<usize>,
+    #[serde(default)]
+    shot_boundary_ms: Vec<f64>,
+    #[serde(default)]
+    keyframes_path: Option<String>,
+    #[serde(default)]
+    video_offset_ms: i64,
+    #[serde(default = "default_window_frames")]
+    start_window_frames: usize,
+    #[serde(default = "default_window_frames")]
+    end_window_frames: usize,
+    #[serde(default = "default_max_gap_frames")]
+    max_gap_frames: usize,
+    #[serde(default)]
+    target_gap_frames: usize,
+    #[serde(default = "default_min_duration_ms")]
+    min_duration_ms: u64,
+    #[serde(default)]
+    style_filter: Option<Vec<String>>,
+    #[serde(default)]
+    include_all_styles: bool,
+}
+
+fn default_window_frames() -> usize {
+    4
+}
+
+fn default_max_gap_frames() -> usize {
+    3
+}
+
+fn default_min_duration_ms() -> u64 {
+    400
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct TimingPatchArgs {
+    id: usize,
+    start: String,
+    end: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct ApplyTimingArgs {
+    path: String,
+    expected_revision: String,
+    patches: Vec<TimingPatchArgs>,
+}
+
 fn default_title() -> String {
     "Untitled".to_owned()
 }
@@ -712,6 +773,53 @@ impl SubtitleServer {
             &edits,
         ))
     }
+
+    #[tool(
+        description = "Analyze ASS, SRT, or WebVTT subtitle timing against frame timestamps and shot boundaries without modifying any file. Proposes frame-accurate start/end snaps to nearby shot boundaries and short-gap closing between consecutive dialogue events. Supply one frame timeline (fps, frame_times_ms, timecodes_path, or video_path) and optional shot boundaries (shot_boundary_frames, shot_boundary_ms, keyframes_path, or video_path scene detection). Returns proposed changes, frame indices, rules applied, and skipped reasons."
+    )]
+    fn analyze_timing(&self, Parameters(args): Parameters<AnalyzeTimingArgs>) -> CallToolResult {
+        let options = subtitle::TimingAnalysisOptions {
+            fps: args.fps,
+            frame_times_ms: args.frame_times_ms,
+            timecodes_path: args.timecodes_path,
+            video_path: args.video_path,
+            shot_boundary_frames: args.shot_boundary_frames,
+            shot_boundary_ms: args.shot_boundary_ms,
+            keyframes_path: args.keyframes_path,
+            video_offset_ms: args.video_offset_ms,
+            start_window_frames: args.start_window_frames,
+            end_window_frames: args.end_window_frames,
+            max_gap_frames: args.max_gap_frames,
+            target_gap_frames: args.target_gap_frames,
+            min_duration_ms: args.min_duration_ms,
+            style_filter: args.style_filter,
+            include_all_styles: args.include_all_styles,
+        };
+        tool_result(subtitle::analyze_timing(&args.path, &options))
+    }
+
+    #[tool(
+        description = "Atomically apply reviewed timing proposals (id, start, end) to a registered editable ASS subtitle prepared by prepare_subtitle or created by create_ass. Requires expected_revision, validates every timing patch before writing, preserves all other fields and tags, and writes an autosave."
+    )]
+    fn apply_timing(&self, Parameters(args): Parameters<ApplyTimingArgs>) -> CallToolResult {
+        if let Err(message) = self.require_editable_file(&args.path) {
+            return tool_error(message);
+        }
+        let patches = args
+            .patches
+            .into_iter()
+            .map(|p| subtitle::TimingPatch {
+                id: p.id,
+                start: p.start,
+                end: p.end,
+            })
+            .collect::<Vec<_>>();
+        tool_result(subtitle::apply_timing(
+            &args.path,
+            &args.expected_revision,
+            &patches,
+        ))
+    }
 }
 
 #[tool_handler]
@@ -1067,5 +1175,50 @@ mod tests {
         let allowed = server.update_ass_events(Parameters(serde_json::from_value(args).unwrap()));
         assert_ne!(allowed.is_error, Some(true));
         assert!(fs::read_to_string(path).unwrap().contains("0:00:01.20"));
+    }
+
+    #[test]
+    fn mcp_timing_analysis_and_apply_require_preparation() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("timing.ass");
+        let original = "[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Lato,80,&H00F8F8F8,&H000000FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,3.75,2.25,2,120,120,60,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:04.21,0:00:05.13,Default,,0,0,0,,Hello\n";
+        fs::write(&path, original).unwrap();
+        let server = SubtitleServer::default();
+        let analyzed = server.analyze_timing(Parameters(
+            serde_json::from_value(serde_json::json!({
+                "path": path.display().to_string(),
+                "fps": "24000/1001",
+                "shot_boundary_frames": [100, 124]
+            }))
+            .unwrap(),
+        ));
+        assert_ne!(analyzed.is_error, Some(true));
+        let analysis = analyzed.structured_content.unwrap();
+        let revision = analysis["revision"].as_str().unwrap().to_owned();
+        let proposal = &analysis["proposals"][0];
+        assert_eq!(proposal["proposed_start_frame"], 100);
+        assert_eq!(proposal["proposed_end_frame"], 124);
+
+        let apply_args = serde_json::json!({
+            "path": path.display().to_string(),
+            "expected_revision": revision,
+            "patches": [{
+                "id": proposal["id"],
+                "start": proposal["proposed_start"],
+                "end": proposal["proposed_end"]
+            }]
+        });
+        let denied = server.apply_timing(Parameters(
+            serde_json::from_value(apply_args.clone()).unwrap(),
+        ));
+        assert_eq!(denied.is_error, Some(true));
+
+        let prepared = server.prepare_subtitle(Parameters(PrepareSubtitleArgs {
+            source_path: path.display().to_string(),
+        }));
+        assert_ne!(prepared.is_error, Some(true));
+
+        let allowed = server.apply_timing(Parameters(serde_json::from_value(apply_args).unwrap()));
+        assert_ne!(allowed.is_error, Some(true));
     }
 }
