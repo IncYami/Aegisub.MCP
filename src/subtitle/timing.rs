@@ -1,4 +1,4 @@
-use super::ass::{is_drawing, strip_blocks};
+use super::ass::{hash, is_drawing, strip_blocks};
 use super::ass_mutation::{AssEventPatch, AssUpdateResult, update_ass_events};
 use super::context::parse_ass_time;
 use super::{Document, Result, SubtitleFormat, error, timed_text};
@@ -6,8 +6,10 @@ use serde::Serialize;
 use std::{
     collections::{BTreeSet, HashSet},
     fs,
-    path::Path,
+    io::Write,
+    path::{Path, PathBuf},
     process::Command,
+    time::UNIX_EPOCH,
 };
 
 #[derive(Debug, Clone)]
@@ -16,6 +18,7 @@ pub struct TimingAnalysisOptions {
     pub frame_times_ms: Vec<f64>,
     pub timecodes_path: Option<String>,
     pub video_path: Option<String>,
+    pub scene_threshold: f64,
     pub shot_boundary_frames: Vec<usize>,
     pub shot_boundary_ms: Vec<f64>,
     pub keyframes_path: Option<String>,
@@ -36,6 +39,7 @@ impl Default for TimingAnalysisOptions {
             frame_times_ms: Vec::new(),
             timecodes_path: None,
             video_path: None,
+            scene_threshold: 0.35,
             shot_boundary_frames: Vec::new(),
             shot_boundary_ms: Vec::new(),
             keyframes_path: None,
@@ -88,6 +92,10 @@ pub struct TimingAnalysisResult {
     pub revision: String,
     pub format: &'static str,
     pub timeline_source: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keyframes_cache_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timecodes_cache_path: Option<String>,
     pub total_events: usize,
     pub analyzed_events: usize,
     pub shot_boundary_count: usize,
@@ -400,19 +408,16 @@ fn probe_video_frames(video_path: &Path) -> Result<Vec<i64>> {
     Ok(times_us)
 }
 
-fn detect_video_shots(video_path: &Path, timeline: &FrameTimeline) -> Result<Vec<usize>> {
+fn detect_video_shots(
+    video_path: &Path,
+    timeline: &FrameTimeline,
+    scene_threshold: f64,
+) -> Result<Vec<usize>> {
+    let filter = format!("setpts=PTS-STARTPTS,select='gt(scene,{scene_threshold:.4})',showinfo");
     let output = Command::new("ffmpeg")
         .args(["-nostats", "-loglevel", "info", "-i"])
         .arg(video_path)
-        .args([
-            "-an",
-            "-sn",
-            "-vf",
-            "setpts=PTS-STARTPTS,select='gt(scene,0.35)',showinfo",
-            "-f",
-            "null",
-            "-",
-        ])
+        .args(["-an", "-sn", "-vf", &filter, "-f", "null", "-"])
         .output()
         .map_err(|e| {
             error(format!(
@@ -438,6 +443,180 @@ fn detect_video_shots(video_path: &Path, timeline: &FrameTimeline) -> Result<Vec
         }
     }
     Ok(frames)
+}
+
+struct VideoCacheMeta {
+    canonical_path: PathBuf,
+    size: u64,
+    mtime_ns: u128,
+    keyframes_file: PathBuf,
+    timecodes_file: PathBuf,
+}
+
+fn ensure_keyframes_dir(subtitle_path: &Path) -> Result<PathBuf> {
+    let resolved = fs::canonicalize(subtitle_path)
+        .map_err(|e| error(format!("Cannot resolve subtitle path: {e}")))?;
+    let parent = resolved
+        .parent()
+        .ok_or_else(|| error("Subtitle path has no parent directory"))?;
+    let directory = parent.join(".keyframes");
+    match fs::symlink_metadata(&directory) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            return Err(error("Keyframes cache path must be a real directory"));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => match fs::create_dir(&directory) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let metadata = fs::symlink_metadata(&directory)
+                    .map_err(|e| error(format!("Cannot inspect keyframes directory: {e}")))?;
+                if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                    return Err(error("Keyframes cache path must be a real directory"));
+                }
+            }
+            Err(e) => return Err(error(format!("Cannot create keyframes directory: {e}"))),
+        },
+        Err(e) => return Err(error(format!("Cannot inspect keyframes directory: {e}"))),
+    }
+    Ok(directory)
+}
+
+fn video_cache_meta(subtitle_path: &Path, video_path: &Path) -> Result<VideoCacheMeta> {
+    let dir = ensure_keyframes_dir(subtitle_path)?;
+    let canonical_path = fs::canonicalize(video_path)
+        .map_err(|e| error(format!("Cannot resolve video path: {e}")))?;
+    let meta = fs::metadata(&canonical_path)
+        .map_err(|e| error(format!("Cannot read video metadata: {e}")))?;
+    let size = meta.len();
+    let mtime_ns = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let stem = canonical_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("video");
+    let short_hash = &hash(canonical_path.to_string_lossy().as_bytes())[..8];
+    let keyframes_file = dir.join(format!("{stem}.{short_hash}.keyframes.txt"));
+    let timecodes_file = dir.join(format!("{stem}.{short_hash}.timecodes.txt"));
+    Ok(VideoCacheMeta {
+        canonical_path,
+        size,
+        mtime_ns,
+        keyframes_file,
+        timecodes_file,
+    })
+}
+
+fn write_atomic_cache(path: &Path, prefix: &str, content: &str) -> Result<()> {
+    let dir = path
+        .parent()
+        .ok_or_else(|| error("Cache path has no parent directory"))?;
+    let mut temp = tempfile::Builder::new()
+        .prefix(prefix)
+        .tempfile_in(dir)
+        .map_err(|e| error(format!("Cannot create temporary cache file: {e}")))?;
+    temp.write_all(content.as_bytes())
+        .map_err(|e| error(format!("Cannot write cache file: {e}")))?;
+    temp.as_file()
+        .sync_all()
+        .map_err(|e| error(format!("Cannot sync cache file: {e}")))?;
+    temp.persist(path).map_err(|e| {
+        error(format!(
+            "Cannot persist cache file {}: {}",
+            path.display(),
+            e.error
+        ))
+    })?;
+    Ok(())
+}
+
+fn load_cached_keyframes(meta: &VideoCacheMeta, scene_threshold: f64) -> Option<Vec<usize>> {
+    let content = fs::read_to_string(&meta.keyframes_file).ok()?;
+    let expected_size = format!("# video_size: {}", meta.size);
+    let expected_mtime = format!("# video_mtime_ns: {}", meta.mtime_ns);
+    let expected_thresh = format!("# scene_threshold: {scene_threshold:.4}");
+    let mut has_size = false;
+    let mut has_mtime = false;
+    let mut has_thresh = false;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed == expected_size {
+            has_size = true;
+        } else if trimmed == expected_mtime {
+            has_mtime = true;
+        } else if trimmed == expected_thresh {
+            has_thresh = true;
+        } else if !trimmed.starts_with('#') && !trimmed.is_empty() {
+            break;
+        }
+    }
+    if !(has_size && has_mtime && has_thresh) {
+        return None;
+    }
+    parse_keyframes_file(&meta.keyframes_file).ok()
+}
+
+fn save_cached_keyframes(
+    meta: &VideoCacheMeta,
+    scene_threshold: f64,
+    frames: &[usize],
+) -> Result<()> {
+    let mut out = String::new();
+    out.push_str("# keyframe format v1\n");
+    out.push_str(&format!(
+        "# video_path: {}\n",
+        meta.canonical_path.display()
+    ));
+    out.push_str(&format!("# video_size: {}\n", meta.size));
+    out.push_str(&format!("# video_mtime_ns: {}\n", meta.mtime_ns));
+    out.push_str(&format!("# scene_threshold: {scene_threshold:.4}\n"));
+    let unique: BTreeSet<usize> = frames.iter().copied().collect();
+    for frame in unique {
+        out.push_str(&format!("{frame}\n"));
+    }
+    write_atomic_cache(&meta.keyframes_file, ".keyframes-", &out)
+}
+
+fn load_cached_timecodes(meta: &VideoCacheMeta) -> Option<Vec<i64>> {
+    let content = fs::read_to_string(&meta.timecodes_file).ok()?;
+    let expected_size = format!("# video_size: {}", meta.size);
+    let expected_mtime = format!("# video_mtime_ns: {}", meta.mtime_ns);
+    let mut has_size = false;
+    let mut has_mtime = false;
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed == expected_size {
+            has_size = true;
+        } else if trimmed == expected_mtime {
+            has_mtime = true;
+        } else if !trimmed.starts_with('#') && !trimmed.is_empty() {
+            break;
+        }
+    }
+    if !(has_size && has_mtime) {
+        return None;
+    }
+    parse_timecodes_v2(&meta.timecodes_file).ok()
+}
+
+fn save_cached_timecodes(meta: &VideoCacheMeta, times_us: &[i64]) -> Result<()> {
+    let mut out = String::new();
+    out.push_str("# timecode format v2\n");
+    out.push_str(&format!(
+        "# video_path: {}\n",
+        meta.canonical_path.display()
+    ));
+    out.push_str(&format!("# video_size: {}\n", meta.size));
+    out.push_str(&format!("# video_mtime_ns: {}\n", meta.mtime_ns));
+    for &us in times_us {
+        let ms = (us as f64) / 1000.0;
+        out.push_str(&format!("{ms:.3}\n"));
+    }
+    write_atomic_cache(&meta.timecodes_file, ".timecodes-", &out)
 }
 
 fn has_karaoke_or_transform(raw: &str) -> bool {
@@ -529,8 +708,22 @@ fn nearest_shot(frame: usize, shots: &BTreeSet<usize>, window: usize) -> Option<
 }
 
 pub fn analyze_timing(path: &str, options: &TimingAnalysisOptions) -> Result<TimingAnalysisResult> {
-    let doc = Document::open(Path::new(path))?;
+    if !options.scene_threshold.is_finite()
+        || options.scene_threshold <= 0.0
+        || options.scene_threshold >= 1.0
+    {
+        return Err(error("scene_threshold must be between 0.0 and 1.0"));
+    }
 
+    let subtitle_path = Path::new(path);
+    let doc = Document::open(subtitle_path)?;
+    let video_cache = options
+        .video_path
+        .as_deref()
+        .map(|vp| video_cache_meta(subtitle_path, Path::new(vp)))
+        .transpose()?;
+
+    let mut timecodes_cache_path = None;
     let (timeline, timeline_source) = if !options.frame_times_ms.is_empty() {
         let times_us = options
             .frame_times_ms
@@ -551,15 +744,26 @@ pub fn analyze_timing(path: &str, options: &TimingAnalysisOptions) -> Result<Tim
         (FrameTimeline::from_times_us(times_us)?, "timecodes_v2")
     } else if let Some(fps) = &options.fps {
         (FrameTimeline::from_fps(fps)?, "cfr")
-    } else if let Some(video_path) = &options.video_path {
-        let times_us = probe_video_frames(Path::new(video_path))?;
-        (FrameTimeline::from_times_us(times_us)?, "ffprobe")
+    } else if let Some(meta) = &video_cache {
+        if let Some(cached_times) = load_cached_timecodes(meta) {
+            timecodes_cache_path = Some(meta.timecodes_file.display().to_string());
+            (
+                FrameTimeline::from_times_us(cached_times)?,
+                "keyframes_cache_timecodes",
+            )
+        } else {
+            let times_us = probe_video_frames(&meta.canonical_path)?;
+            save_cached_timecodes(meta, &times_us)?;
+            timecodes_cache_path = Some(meta.timecodes_file.display().to_string());
+            (FrameTimeline::from_times_us(times_us)?, "ffprobe")
+        }
     } else {
         return Err(error(
             "Timing analysis requires one of: fps, frame_times_ms, timecodes_path, or video_path",
         ));
     };
 
+    let mut keyframes_cache_path = None;
     let mut shots = BTreeSet::new();
     for &f in &options.shot_boundary_frames {
         shots.insert(f);
@@ -579,10 +783,21 @@ pub fn analyze_timing(path: &str, options: &TimingAnalysisOptions) -> Result<Tim
         }
     }
     if shots.is_empty()
-        && let Some(video_path) = &options.video_path
+        && let Some(meta) = &video_cache
     {
-        for f in detect_video_shots(Path::new(video_path), &timeline)? {
-            shots.insert(f);
+        if let Some(cached_shots) = load_cached_keyframes(meta, options.scene_threshold) {
+            keyframes_cache_path = Some(meta.keyframes_file.display().to_string());
+            for f in cached_shots {
+                shots.insert(f);
+            }
+        } else {
+            let detected =
+                detect_video_shots(&meta.canonical_path, &timeline, options.scene_threshold)?;
+            save_cached_keyframes(meta, options.scene_threshold, &detected)?;
+            keyframes_cache_path = Some(meta.keyframes_file.display().to_string());
+            for f in detected {
+                shots.insert(f);
+            }
         }
     }
 
@@ -839,6 +1054,8 @@ pub fn analyze_timing(path: &str, options: &TimingAnalysisOptions) -> Result<Tim
             SubtitleFormat::Vtt => "vtt",
         },
         timeline_source,
+        keyframes_cache_path,
+        timecodes_cache_path,
         total_events: doc.events.len(),
         analyzed_events,
         shot_boundary_count: shots.len(),
@@ -1241,5 +1458,107 @@ mod tests {
         .unwrap();
         let updated_doc = Document::open(&ass_path).unwrap();
         assert_eq!(updated_doc.events[0].end, "0:00:15.66");
+    }
+
+    #[test]
+    fn uses_sibling_keyframes_cache_for_video_without_probing() {
+        let dir = tempfile::tempdir().unwrap();
+        let ass_path = dir.path().join("episode.ass");
+        let video_path = dir.path().join("episode.m2ts");
+        fs::write(&video_path, b"dummy video bytes").unwrap();
+
+        let created = create_ass(
+            ass_path.to_str().unwrap(),
+            &AssTemplateOptions {
+                title: "Cache Test".to_owned(),
+                play_res_x: 1920,
+                play_res_y: 1080,
+                font_name: "Lato".to_owned(),
+                font_size: None,
+            },
+        )
+        .unwrap();
+        let timeline = FrameTimeline::from_fps("24000/1001").unwrap();
+        crate::subtitle::create_ass_events(
+            ass_path.to_str().unwrap(),
+            &created.revision,
+            &[crate::subtitle::NewAssEvent {
+                start: format_ass_time_us(timeline.boundary_timestamp_us(101)),
+                end: format_ass_time_us(timeline.boundary_timestamp_us(123)),
+                text: "Cached scene line".to_owned(),
+                style: None,
+                layer: None,
+                name: None,
+                margin_l: None,
+                margin_r: None,
+                margin_v: None,
+                effect: None,
+            }],
+        )
+        .unwrap();
+
+        let meta = video_cache_meta(&ass_path, &video_path).unwrap();
+        let mut times_us = Vec::with_capacity(200);
+        for f in 0..200 {
+            times_us.push(timeline.frame_start_us(f));
+        }
+        save_cached_timecodes(&meta, &times_us).unwrap();
+        save_cached_keyframes(&meta, 0.35, &[100, 124]).unwrap();
+
+        let result = analyze_timing(
+            ass_path.to_str().unwrap(),
+            &TimingAnalysisOptions {
+                video_path: Some(video_path.to_str().unwrap().to_owned()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        assert_eq!(result.timeline_source, "keyframes_cache_timecodes");
+        assert_eq!(
+            result.keyframes_cache_path.as_deref(),
+            Some(meta.keyframes_file.to_str().unwrap())
+        );
+        assert_eq!(
+            result.timecodes_cache_path.as_deref(),
+            Some(meta.timecodes_file.to_str().unwrap())
+        );
+        assert_eq!(result.proposals.len(), 1);
+        assert_eq!(result.proposals[0].proposed_start_frame, 100);
+        assert_eq!(result.proposals[0].proposed_end_frame, 124);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlink_keyframes_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let ass_path = dir.path().join("episode.ass");
+        let video_path = dir.path().join("episode.m2ts");
+        let target_dir = dir.path().join("real_target");
+        fs::create_dir(&target_dir).unwrap();
+        fs::write(&video_path, b"dummy video").unwrap();
+        std::os::unix::fs::symlink(&target_dir, dir.path().join(".keyframes")).unwrap();
+
+        create_ass(
+            ass_path.to_str().unwrap(),
+            &AssTemplateOptions {
+                title: "Symlink Test".to_owned(),
+                play_res_x: 1920,
+                play_res_y: 1080,
+                font_name: "Lato".to_owned(),
+                font_size: None,
+            },
+        )
+        .unwrap();
+
+        let err = analyze_timing(
+            ass_path.to_str().unwrap(),
+            &TimingAnalysisOptions {
+                video_path: Some(video_path.to_str().unwrap().to_owned()),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("real directory"));
     }
 }

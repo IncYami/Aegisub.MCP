@@ -331,6 +331,8 @@ struct AnalyzeTimingArgs {
     timecodes_path: Option<String>,
     #[serde(default)]
     video_path: Option<String>,
+    #[serde(default = "default_scene_threshold")]
+    scene_threshold: f64,
     #[serde(default)]
     shot_boundary_frames: Vec<usize>,
     #[serde(default)]
@@ -365,6 +367,10 @@ fn default_max_gap_frames() -> usize {
 
 fn default_min_duration_ms() -> u64 {
     400
+}
+
+fn default_scene_threshold() -> f64 {
+    0.35
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -775,7 +781,7 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Analyze ASS, SRT, or WebVTT subtitle timing against frame timestamps and shot boundaries without modifying any file. Proposes frame-accurate start/end snaps to nearby shot boundaries and short-gap closing between consecutive dialogue events. Supply one frame timeline (fps, frame_times_ms, timecodes_path, or video_path) and optional shot boundaries (shot_boundary_frames, shot_boundary_ms, keyframes_path, or video_path scene detection). Returns proposed changes, frame indices, rules applied, and skipped reasons."
+        description = "Analyze ASS, SRT, or WebVTT subtitle timing against frame timestamps and shot boundaries without modifying any file. Proposes frame-accurate start/end snaps to nearby shot boundaries and short-gap closing between consecutive dialogue events. Supply one frame timeline (fps, frame_times_ms, timecodes_path, or video_path) and optional shot boundaries (shot_boundary_frames, shot_boundary_ms, keyframes_path, or video_path scene detection). When video_path is used, detected shot boundaries and timecodes are cached in a sibling .keyframes directory next to the subtitle. Returns proposed changes, frame indices, rules applied, and skipped reasons."
     )]
     fn analyze_timing(&self, Parameters(args): Parameters<AnalyzeTimingArgs>) -> CallToolResult {
         let options = subtitle::TimingAnalysisOptions {
@@ -783,6 +789,7 @@ impl SubtitleServer {
             frame_times_ms: args.frame_times_ms,
             timecodes_path: args.timecodes_path,
             video_path: args.video_path,
+            scene_threshold: args.scene_threshold,
             shot_boundary_frames: args.shot_boundary_frames,
             shot_boundary_ms: args.shot_boundary_ms,
             keyframes_path: args.keyframes_path,
