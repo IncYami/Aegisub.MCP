@@ -240,6 +240,55 @@ impl FrameTimeline {
             Self::Rational { fps, .. } | Self::Float { fps } => (1_000_000.0 / *fps).round() as i64,
         }
     }
+
+    /// Returns the first frame index whose presentation timestamp is >= `time_us`.
+    /// For libass/Aegisub half-open `[Start, End)`, this gives the exact first
+    /// visible frame for `Start` and the exact first hidden frame for `End`.
+    fn first_frame_at_or_after(&self, time_us: i64) -> usize {
+        if time_us <= 0 {
+            return 0;
+        }
+        match self {
+            Self::Rational { fps, .. } | Self::Float { fps } => {
+                let mut f = ((time_us as f64) * *fps / 1_000_000.0).floor().max(0.0) as usize;
+                while f > 0 && self.frame_start_us(f - 1) >= time_us {
+                    f -= 1;
+                }
+                while self.frame_start_us(f) < time_us {
+                    f += 1;
+                }
+                f
+            }
+            Self::Vfr { times_us, .. } => {
+                let last = times_us.len() - 1;
+                if time_us <= times_us[last] {
+                    times_us.partition_point(|&t| t < time_us)
+                } else {
+                    let mut f = last
+                        + ((time_us - times_us[last]) as f64 / self.tail_duration().max(1) as f64)
+                            .floor()
+                            .max(0.0) as usize;
+                    while f > 0 && self.frame_start_us(f - 1) >= time_us {
+                        f -= 1;
+                    }
+                    while self.frame_start_us(f) < time_us {
+                        f += 1;
+                    }
+                    f
+                }
+            }
+        }
+    }
+
+    /// Returns the midpoint timestamp between `frame - 1` and `frame` so that
+    /// centisecond rounding in ASS places `Start`/`End` strictly inside
+    /// `(T[frame - 1], T[frame]]`, matching Aegisub's frame boundary convention.
+    fn boundary_timestamp_us(&self, frame: usize) -> i64 {
+        if frame == 0 {
+            return 0;
+        }
+        (self.frame_start_us(frame - 1) + self.frame_start_us(frame)) / 2
+    }
 }
 
 fn parse_timecodes_v2(path: &Path) -> Result<Vec<i64>> {
@@ -607,8 +656,8 @@ pub fn analyze_timing(path: &str, options: &TimingAnalysisOptions) -> Result<Tim
         }
         let orig_start_us = (start_ms as i64) * 1000;
         let orig_end_us = (end_ms as i64) * 1000;
-        let orig_start_frame = timeline.nearest_frame_boundary(orig_start_us - offset_us);
-        let orig_end_frame = timeline.nearest_frame_boundary(orig_end_us - offset_us);
+        let orig_start_frame = timeline.first_frame_at_or_after(orig_start_us - offset_us);
+        let orig_end_frame = timeline.first_frame_at_or_after(orig_end_us - offset_us);
         if orig_end_frame <= orig_start_frame {
             skipped.push(TimingSkipped {
                 id: event.id,
@@ -717,8 +766,8 @@ pub fn analyze_timing(path: &str, options: &TimingAnalysisOptions) -> Result<Tim
         if !ev.snapped_start && !ev.snapped_end && !ev.closed_gap {
             continue;
         }
-        let prop_start_us = timeline.frame_start_us(ev.proposed_start_frame) + offset_us;
-        let prop_end_us = timeline.frame_start_us(ev.proposed_end_frame) + offset_us;
+        let prop_start_us = timeline.boundary_timestamp_us(ev.proposed_start_frame) + offset_us;
+        let prop_end_us = timeline.boundary_timestamp_us(ev.proposed_end_frame) + offset_us;
         if prop_end_us <= prop_start_us {
             skipped.push(TimingSkipped {
                 id: ev.id,
@@ -874,8 +923,8 @@ mod tests {
         let timeline = FrameTimeline::from_fps("24000/1001").unwrap();
         // Scene is frames [100, 124) = 24 frames.
         // Line is frames [101, 123) = 22 frames (1 frame late on start, 1 frame early on end).
-        let line_start = format_ass_time_us(timeline.frame_start_us(101));
-        let line_end = format_ass_time_us(timeline.frame_start_us(123));
+        let line_start = format_ass_time_us(timeline.boundary_timestamp_us(101));
+        let line_end = format_ass_time_us(timeline.boundary_timestamp_us(123));
 
         let created_events = crate::subtitle::create_ass_events(
             ass_path.to_str().unwrap(),
@@ -931,11 +980,11 @@ mod tests {
         let updated_doc = Document::open(&ass_path).unwrap();
         assert_eq!(
             updated_doc.events[0].start,
-            format_ass_time_us(timeline.frame_start_us(100))
+            format_ass_time_us(timeline.boundary_timestamp_us(100))
         );
         assert_eq!(
             updated_doc.events[0].end,
-            format_ass_time_us(timeline.frame_start_us(124))
+            format_ass_time_us(timeline.boundary_timestamp_us(124))
         );
     }
 
@@ -1109,8 +1158,8 @@ mod tests {
         assert_eq!(analysis.proposals.len(), 1);
         assert_eq!(analysis.proposals[0].proposed_start_frame, 2);
         assert_eq!(analysis.proposals[0].proposed_end_frame, 12);
-        assert_eq!(analysis.proposals[0].proposed_start, "0:00:00.10");
-        assert_eq!(analysis.proposals[0].proposed_end, "0:00:00.70");
+        assert_eq!(analysis.proposals[0].proposed_start, "0:00:00.08");
+        assert_eq!(analysis.proposals[0].proposed_end, "0:00:00.65");
     }
 
     #[test]
@@ -1191,6 +1240,6 @@ mod tests {
         )
         .unwrap();
         let updated_doc = Document::open(&ass_path).unwrap();
-        assert_eq!(updated_doc.events[0].end, "0:00:15.68");
+        assert_eq!(updated_doc.events[0].end, "0:00:15.66");
     }
 }
