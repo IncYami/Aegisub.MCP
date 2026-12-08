@@ -343,16 +343,23 @@ fn probe_video_frames(video_path: &Path) -> Result<Vec<i64>> {
     if times_us.is_empty() {
         return Err(error("ffprobe returned no video frame timestamps"));
     }
+    times_us.sort_unstable();
+    let base_us = times_us[0];
+    for t in &mut times_us {
+        *t -= base_us;
+    }
     Ok(times_us)
 }
 
 fn detect_video_shots(video_path: &Path, timeline: &FrameTimeline) -> Result<Vec<usize>> {
     let output = Command::new("ffmpeg")
-        .args(["-v", "error", "-i"])
+        .args(["-nostats", "-loglevel", "info", "-i"])
         .arg(video_path)
         .args([
+            "-an",
+            "-sn",
             "-vf",
-            "select='gt(scene,0.35)',showinfo",
+            "setpts=PTS-STARTPTS,select='gt(scene,0.35)',showinfo",
             "-f",
             "null",
             "-",
