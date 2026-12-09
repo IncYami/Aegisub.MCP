@@ -30,6 +30,7 @@ This project implements a Rust MCP server for reading and editing subtitles dire
 - `src/subtitle/ass_mutation.rs` updates, deletes, moves, and restores ASS event versions under revision checks.
 - `src/subtitle/audit.rs` compares exact ASS revisions and reports policy violations without writing.
 - `src/subtitle/font_collect.rs` tracks font usage in ASS styles and inline tags, inspects installed faces, reports missing glyphs and bold/italic variants, and copies original font files with organized names without overwriting existing files. Do not convert, subset, or split font files in the MCP.
+- `src/subtitle/timing.rs` analyzes subtitle timing against CFR/VFR frame timelines and shot boundaries (with optional `ffprobe`/`ffmpeg` probing and sibling `.keyframes/` caching) and atomically applies reviewed timing patches to registered ASS files.
 - `src/mcp.rs` defines the tool interface and adapts its arguments to the ASS core.
 - `docs/subtitle-style-guide.md` is the versioned styling guidance returned by the `get_style_guide` MCP tool. Keep generated ASS events on `Default`; use local override tags for typesetting.
 - `docs/visual-preview-proposal.md` records a future video-frame rendering workflow; visual preview is not implemented.

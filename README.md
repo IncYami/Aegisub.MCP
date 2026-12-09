@@ -22,6 +22,7 @@ A local MCP server written in Rust for reading and editing ASS `Dialogue` events
 | `src/subtitle/ass_mutation.rs` | Update, delete, move, and restore ASS versions with revision checks and autosaves. |
 | `src/subtitle/audit.rs` | Compare exact ASS revisions and report event and other-section changes. |
 | `src/subtitle/font_collect.rs` | Find installed ASS fonts, check glyph and style availability, and copy original files with organized names. |
+| `src/subtitle/timing.rs` | Analyze subtitle timing against frame timestamps and shot boundaries, cache keyframes/timecodes in `.keyframes/`, and apply reviewed timing patches atomically. |
 | `src/subtitle.rs` | Shared types and interfaces between subtitle modules. |
 | `src/mcp.rs` | Expose operations as MCP tools. |
 | `src/main.rs` | Start the MCP server over `stdio`. |
@@ -90,6 +91,8 @@ Before committing Rust changes, run `nix-shell --run 'cargo fmt && cargo clippy 
 - `replace_text`: replace visible text using the revision returned by a read. In ASS, internal override blocks appear as `{1}`, `{2}`, etc.; keep each marker once and in the same order. For supported per-character gradients, the tool interpolates tags automatically. Plain SRT/WebVTT cues can contain multiple text lines.
 - `replace_segment`: replace one unique piece of text inside an event or cue without resending its full text. It requires `path`, `id`, `expected_revision`, `old_text`, and `new_text`. In regular ASS events, the matched text must stay within one visible text segment and cannot cross an override block. Supported gradients are rebuilt after replacement. Repeated matches are rejected.
 - `replace_text_batch`: validate and replace several events or cues in one file under one revision. If any edit fails, the file is left untouched. Duplicate IDs are rejected.
+- `analyze_timing`: read-only analysis of ASS, SRT, or WebVTT timing against frame timestamps and shot boundaries. Accepts `fps`, `frame_times_ms`, `timecodes_path`, or `video_path` (which probes frame timestamps with `ffprobe` and detects shot boundaries with `ffmpeg` using `scene_threshold`, caching results in a sibling `.keyframes/` directory as `# keyframe format v1` and `# timecode format v2` files). Proposes frame-accurate shot-boundary snaps and short-gap closing using Aegisub midpoint rounding while skipping drawings, karaoke, transforms, and non-matching styles.
+- `apply_timing`: atomically apply reviewed timing proposals (`id`, `start`, `end`) to a registered editable ASS subtitle prepared by `prepare_subtitle` or `create_ass`. Validates `expected_revision` and every timing patch before writing an autosave.
 
 To edit an existing subtitle, call `prepare_subtitle` and use its `editable_path` for subsequent operations. The original path remains the active subtitle; its pre-edit contents are preserved in `backup_path`. To start a blank ASS project, call `create_ass` and use its `working_path`. After a server restart, call `prepare_subtitle` again before editing an existing file; this creates another dated original copy of its current contents. Files inside `.autosave` cannot be prepared for editing.
 
@@ -172,6 +175,6 @@ Gradient reconstruction uses the event style color when the first character has 
 
 ## Project status
 
-Event reading and filtering, individual and batch editing, exact repeated-text grouping, empty ASS creation, direct ASS event creation, source-event insertion, ASS event field/tag editing, deletion, movement, version restoration, revision audit, mixed-format temporal context alignment, and supported per-character gradient reconstruction are implemented. Remaining work includes more typesetting effects, inline markup editing for SRT/WebVTT, and visual rendering checks. Video preview is described for future work in `docs/visual-preview-proposal.md`. The real-world ASS fixture in `tests/fixtures/sample.ass` is used only through temporary copies in editing tests.
+Event reading and filtering, individual and batch editing, exact repeated-text grouping, empty ASS creation, direct ASS event creation, source-event insertion, ASS event field/tag editing, deletion, movement, version restoration, revision audit, mixed-format temporal context alignment, video-aware timing analysis and atomic application with `.keyframes/` caching, and supported per-character gradient reconstruction are implemented. Remaining work includes more typesetting effects, inline markup editing for SRT/WebVTT, and visual rendering checks. Video preview is described for future work in `docs/visual-preview-proposal.md`. The real-world ASS fixture in `tests/fixtures/sample.ass` is used only through temporary copies in editing tests.
 
 Syntax references: [libass ASS format guide](https://github.com/libass/libass/wiki/ASS-File-Format-Guide) and [Aegisub override tag manual](https://aegisub.org/docs/latest/ass_tags/).

@@ -1,6 +1,6 @@
 # Video-aware subtitle timing proposal
 
-Status: proposal for a future implementation. No timing behavior is implemented by this document.
+Status: implemented in `src/subtitle/timing.rs` and exposed via `analyze_timing` and `apply_timing` in `src/mcp.rs` (including CFR/VFR timelines, `ffprobe`/`ffmpeg` video probing with configurable `scene_threshold`, sibling `.keyframes/` caching, and Aegisub midpoint frame-boundary rounding).
 
 ## Goal
 
