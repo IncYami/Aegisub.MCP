@@ -13,7 +13,7 @@ A local MCP server written in Rust for reading and editing ASS `Dialogue` events
 | `src/subtitle/context.rs` | Align external context tracks with the master track by time. |
 | `src/subtitle/group.rs` | Group exact visible text across a subtitle and apply one translation to every safe occurrence. |
 | `src/subtitle/timed_text.rs` | Parse simple SRT and WebVTT cues while retaining their byte ranges. |
-| `src/subtitle/autosave.rs` | Serialize writes across MCP processes and preserve the displaced subtitle version during an atomic exchange. |
+| `src/subtitle/autosave.rs` | Serialize writes across MCP processes and preserve the previous subtitle with each edit. |
 | `src/subtitle/ass_creation.rs` | Create an empty ASS script with a configurable base style. |
 | `src/subtitle/event_import.rs` | Copy source subtitle cues into ASS Dialogue events. |
 | `src/subtitle/direct_events.rs` | Validate and create ASS Dialogue events from raw timing and text fields. |
@@ -97,7 +97,11 @@ Before committing Rust changes, run `nix-shell --run 'cargo fmt && cargo clippy 
 
 To edit an existing subtitle, call `prepare_subtitle` and use its `editable_path` for subsequent operations. The original path remains the active subtitle; its pre-edit contents are preserved in `backup_path`. To start a blank ASS project, call `create_ass` and use its `working_path`. After a server restart, call `prepare_subtitle` again before editing an existing file; this creates another dated original copy of its current contents. Files inside `.autosave` cannot be prepared for editing.
 
-Each successful text edit or event import returns `autosave_path`. The file at that path is the complete subtitle version displaced by the edit, named like `.autosave/episode.2026-10-08T14-35-02.456789123Z.AUTOSAVE.ass`. The active subtitle contains the new version. Autosaves are created for both prepared subtitles and newly created ASS working files; existing autosaves are never overwritten. An interprocess lock serializes MCP writes to one subtitle. On Linux, an atomic exchange preserves the version present at the original path at commit time. If another program saved a different version after the MCP read it, the operation reports a revision conflict and retains both versions; when safe, it restores the external version to the active path. Other programs need not honor the MCP lock, so concurrent external writes still require review. Autosaves do not expire automatically.
+Each successful text edit or event import returns `autosave_path`. The file at that path is the complete subtitle version displaced by the edit, named like `.autosave/episode.2026-10-08T14-35-02.456789123Z.AUTOSAVE.ass`. The active subtitle contains the new version. Autosaves are created for both prepared subtitles and newly created ASS working files; existing autosaves are never overwritten. An interprocess lock serializes MCP writes to one subtitle. Autosaves do not expire automatically.
+
+Linux exchanges the two files with `renameat2`. Windows uses [`ReplaceFileW`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-replacefilew) to keep the displaced file as a backup. The server flushes file contents on both platforms. Directory synchronization applies only on Unix.
+
+If another program changes the subtitle during an edit, the server checks the displaced revision and reports a conflict. When safe, it restores the external version and retains the proposed edit. If recovery fails, inspect the paths in the error before retrying. On Windows, close applications that block file replacement before trying again.
 
 ## Creating an ASS base
 
@@ -214,7 +218,7 @@ The tool copies each cue's timing and text to a new `Dialogue` event using the d
 
 Alignment accepts matching intervals or substantial overlaps. Without overlap, it uses proximity only when one candidate is clearly closer. Context occurrences remain separate even when their text is identical.
 
-The server preserves all unrelated file bytes, including BOM, line endings, styles, comments, cue identifiers, and attachments. Writes exchange a prepared file with the active subtitle. Edit tools reject unregistered files; an existing subtitle becomes editable only after its backup succeeds. Backups and autosaves use UTC timestamps with nanosecond precision and cannot be edited through the MCP. Non-UTF-8 files, ASS `\p` drawings, unsupported per-character effects, and ASS edits that remove `\N`, `\n`, or `\h` escapes are rejected. SRT/WebVTT cues with inline markup or character entities are read-only in this initial support; plain cue text is editable. WebVTT files with `X-TIMESTAMP-MAP` are rejected because their cue times require an additional mapping.
+The server preserves all unrelated file bytes, including BOM, line endings, styles, comments, cue identifiers, and attachments. The server prepares the complete replacement before it changes the active subtitle. Edit tools reject unregistered files; an existing subtitle becomes editable only after its backup succeeds. Backups and autosaves use UTC timestamps with nanosecond precision and cannot be edited through the MCP. Non-UTF-8 files, ASS `\p` drawings, unsupported per-character effects, and ASS edits that remove `\N`, `\n`, or `\h` escapes are rejected. SRT/WebVTT cues with inline markup or character entities are read-only in this initial support; plain cue text is editable. WebVTT files with `X-TIMESTAMP-MAP` are rejected because their cue times require an additional mapping.
 
 Supported gradients use numeric, color, or alpha tags. Animated gradients are editable only when every character has a matching `\t(...)` transform with consistent timing and tag names. Other transform patterns remain read-only.
 
@@ -222,7 +226,7 @@ Gradient reconstruction uses the event style color when the first character has 
 
 ## Project status
 
-The server supports direct ASS edits, revision audits, font collection, timing, and the other operations in [Available tools](#available-tools). Atomic exchange of existing files requires Linux. Tests that edit the ASS fixture use temporary copies.
+The server supports direct ASS edits, revision audits, font collection, timing, and the other operations in [Available tools](#available-tools). Editing existing files requires Linux or Windows. Tests that edit the ASS fixture use temporary copies.
 
 ### Timing review
 

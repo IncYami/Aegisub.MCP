@@ -394,12 +394,15 @@ fn preparation_preserves_timestamped_originals_and_edits_subtitle() {
     let original = "\u{feff}[Events]\r\nFormat: Start, End, Style, Text\r\nDialogue: 0:00:01.00,0:00:02.00,Default,Original\r\n";
     fs::write(&source, original).unwrap();
     let prepared = prepare_subtitle(source.to_str().unwrap()).unwrap();
-    assert_eq!(prepared.editable_path, source.to_str().unwrap());
+    assert_eq!(
+        std::path::Path::new(&prepared.editable_path),
+        fs::canonicalize(&source).unwrap()
+    );
     assert_eq!(prepared.total_events, 1);
     let original_copy = std::path::Path::new(&prepared.backup_path);
     assert_eq!(
         original_copy.parent().unwrap(),
-        dir.path().join(".autosave")
+        fs::canonicalize(dir.path().join(".autosave")).unwrap()
     );
     let name = original_copy.file_name().unwrap().to_str().unwrap();
     assert!(name.starts_with("source.20"));
@@ -411,7 +414,10 @@ fn preparation_preserves_timestamped_originals_and_edits_subtitle() {
     assert!(fs::read_to_string(&source).unwrap().contains("Translated"));
     assert_eq!(fs::read_to_string(original_copy).unwrap(), original);
     let autosave = std::path::Path::new(&changed.autosave_path);
-    assert_eq!(autosave.parent().unwrap(), dir.path().join(".autosave"));
+    assert_eq!(
+        autosave.parent().unwrap(),
+        fs::canonicalize(dir.path().join(".autosave")).unwrap()
+    );
     assert!(
         autosave
             .file_name()
@@ -423,7 +429,10 @@ fn preparation_preserves_timestamped_originals_and_edits_subtitle() {
     assert_eq!(fs::read_to_string(autosave).unwrap(), original);
     assert!(prepare_subtitle(autosave.to_str().unwrap()).is_err());
     let second = prepare_subtitle(source.to_str().unwrap()).unwrap();
-    assert_ne!(second.backup_path, prepared.backup_path);
+    assert_ne!(
+        std::path::Path::new(&second.backup_path),
+        std::path::Path::new(&prepared.backup_path)
+    );
     assert!(
         fs::read_to_string(second.backup_path)
             .unwrap()
@@ -466,7 +475,10 @@ fn each_edit_keeps_the_previous_version_in_autosave() {
         fs::read_to_string(&second.autosave_path).unwrap(),
         first_content
     );
-    assert_ne!(first.autosave_path, second.autosave_path);
+    assert_ne!(
+        std::path::Path::new(&first.autosave_path),
+        std::path::Path::new(&second.autosave_path)
+    );
     assert!(fs::read_to_string(&source).unwrap().contains("Second"));
     assert!(replace_text(source.to_str().unwrap(), 1, &revision, "Stale").is_err());
     let count = fs::read_dir(dir.path().join(".autosave"))
@@ -508,7 +520,10 @@ fn creates_empty_ass_with_configured_base_without_overwriting() {
     };
     let created = create_ass(destination.to_str().unwrap(), &options).unwrap();
     assert_eq!(created.total_events, 0);
-    assert_eq!(created.working_path, destination.to_str().unwrap());
+    assert_eq!(
+        std::path::Path::new(&created.working_path),
+        fs::canonicalize(&destination).unwrap()
+    );
     let output = fs::read_to_string(&destination).unwrap();
     assert_eq!(created.revision, hash(output.as_bytes()));
     assert!(output.contains("[Script Info]\n"));

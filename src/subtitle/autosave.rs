@@ -148,6 +148,7 @@ pub fn prepare_subtitle(source: &str) -> Result<PreparedSubtitleResult> {
             }
         }
     };
+    #[cfg(not(windows))]
     fs::File::open(&directory)
         .and_then(|directory| directory.sync_all())
         .map_err(|e| error(format!("Cannot sync autosave directory: {e}")))?;
@@ -214,13 +215,129 @@ fn exchange(left: &Path, right: &Path) -> std::io::Result<()> {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn exchange(left: &Path, right: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileW, ReplaceFileW};
+
+    const ERROR_UNABLE_TO_MOVE_REPLACEMENT_2: i32 = 1177;
+
+    fn wide(path: &Path) -> Vec<u16> {
+        path.as_os_str().encode_wide().chain(Some(0)).collect()
+    }
+
+    fn move_file(source: &Path, destination: &Path) -> std::io::Result<()> {
+        let source_wide = wide(source);
+        let destination_wide = wide(destination);
+        // SAFETY: Both paths are NUL-terminated UTF-16 strings that remain alive for the call.
+        if unsafe { MoveFileW(source_wide.as_ptr(), destination_wide.as_ptr()) } != 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::last_os_error())
+        }
+    }
+
+    let parent = right.parent().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "Autosave path has no parent",
+        )
+    })?;
+    let recovery_dir = tempfile::Builder::new()
+        .prefix(".subtitle-recovery-")
+        .tempdir_in(parent)
+        .map_err(|e| {
+            std::io::Error::new(
+                e.kind(),
+                format!(
+                    "Cannot reserve recovery directory in {}: {e}",
+                    parent.display()
+                ),
+            )
+        })?
+        .keep();
+    let recovery = recovery_dir.join("displaced");
+    let left_wide = wide(left);
+    let right_wide = wide(right);
+    let recovery_wide = wide(&recovery);
+    // SAFETY: All paths are NUL-terminated UTF-16 strings that remain alive for the call.
+    let replaced = unsafe {
+        ReplaceFileW(
+            left_wide.as_ptr(),
+            right_wide.as_ptr(),
+            recovery_wide.as_ptr(),
+            0,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if replaced == 0 {
+        let replace_error = std::io::Error::last_os_error();
+        if replace_error.raw_os_error() == Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT_2) {
+            match move_file(&recovery, left) {
+                Ok(()) => {
+                    let _ = fs::remove_dir(&recovery_dir);
+                    return Err(std::io::Error::new(
+                        replace_error.kind(),
+                        format!(
+                            "ReplaceFileW failed with {ERROR_UNABLE_TO_MOVE_REPLACEMENT_2}; the original was restored: {replace_error}"
+                        ),
+                    ));
+                }
+                Err(restore_error) => {
+                    if !recovery.exists() {
+                        let _ = fs::remove_dir(&recovery_dir);
+                    }
+                    return Err(std::io::Error::new(
+                        replace_error.kind(),
+                        format!(
+                            "ReplaceFileW failed with {ERROR_UNABLE_TO_MOVE_REPLACEMENT_2}; restoring from recovery path {} failed: {restore_error}; original error: {replace_error}",
+                            recovery.display()
+                        ),
+                    ));
+                }
+            }
+        }
+        if !recovery.exists() {
+            let _ = fs::remove_dir(&recovery_dir);
+        }
+        let recovery_note = if recovery.exists() {
+            format!("; displaced file preserved at {}", recovery.display())
+        } else {
+            String::new()
+        };
+        return Err(std::io::Error::new(
+            replace_error.kind(),
+            format!(
+                "ReplaceFileW failed for {} with candidate {}{recovery_note}: {replace_error}",
+                left.display(),
+                right.display()
+            ),
+        ));
+    }
+
+    if let Err(e) = move_file(&recovery, right) {
+        return Err(std::io::Error::new(
+            e.kind(),
+            format!(
+                "Subtitle was replaced, but moving the displaced version from recovery path {} to autosave path {} failed: {e}",
+                recovery.display(),
+                right.display()
+            ),
+        ));
+    }
+    let _ = fs::remove_dir(&recovery_dir);
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn exchange(_left: &Path, _right: &Path) -> std::io::Result<()> {
     Err(std::io::Error::other(
-        "Atomic subtitle exchange requires Linux",
+        "Atomic subtitle exchange requires Linux or Windows",
     ))
 }
 
+#[cfg(not(windows))]
 fn sync_directories(path: &Path, autosave_dir: &Path) -> Result<()> {
     let parent = path
         .parent()
@@ -234,18 +351,45 @@ fn sync_directories(path: &Path, autosave_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn sync_directories(_path: &Path, _autosave_dir: &Path) -> Result<()> {
+    Ok(())
+}
+
 fn exchange_and_validate(
     path: &Path,
     autosave_path: &Path,
     expected_revision: &str,
     output: &str,
 ) -> Result<()> {
-    exchange(path, autosave_path).map_err(|e| {
-        error(format!(
+    if let Err(e) = exchange(path, autosave_path) {
+        #[cfg(windows)]
+        {
+            let output_hash = hash(output.as_bytes());
+            let original_is_active = fs::read(path)
+                .map(|current| hash(&current) == expected_revision)
+                .unwrap_or(false);
+            let candidate_is_unswapped = fs::read(autosave_path)
+                .map(|candidate| hash(&candidate) == output_hash)
+                .unwrap_or(false);
+            if original_is_active && candidate_is_unswapped {
+                return match fs::remove_file(autosave_path) {
+                    Ok(()) => Err(error(format!(
+                        "Cannot exchange subtitle; original remains unchanged and candidate was removed from {}: {e}",
+                        autosave_path.display()
+                    ))),
+                    Err(remove_error) => Err(error(format!(
+                        "Cannot exchange subtitle; original remains unchanged and candidate remains at {}: {remove_error}; exchange error: {e}",
+                        autosave_path.display()
+                    ))),
+                };
+            }
+        }
+        return Err(error(format!(
             "Cannot exchange subtitle with autosave at {}: {e}",
             autosave_path.display()
-        ))
-    })?;
+        )));
+    }
 
     let directory = autosave_path
         .parent()
@@ -260,17 +404,32 @@ fn exchange_and_validate(
         let output_is_active = fs::read(path)
             .map(|current| hash(&current) == hash(output.as_bytes()))
             .unwrap_or(false);
-        if output_is_active && exchange(path, autosave_path).is_ok() {
-            sync_directories(path, directory).map_err(|e| {
-                error(format!(
-                    "Subtitle was restored but directory sync failed; inspect {}: {e}",
-                    autosave_path.display()
-                ))
-            })?;
-            return Err(error(format!(
-                "Revision conflict: subtitle changed during edit; original restored and MCP candidate retained at {}",
-                autosave_path.display()
-            )));
+        if output_is_active {
+            match exchange(path, autosave_path) {
+                Ok(()) => {
+                    sync_directories(path, directory).map_err(|e| {
+                        error(format!(
+                            "Subtitle was restored but directory sync failed; inspect {}: {e}",
+                            autosave_path.display()
+                        ))
+                    })?;
+                    return Err(error(format!(
+                        "Revision conflict: subtitle changed during edit; original restored and MCP candidate retained at {}",
+                        autosave_path.display()
+                    )));
+                }
+                Err(rollback_error) => {
+                    let sync_note = sync_directories(path, directory)
+                        .err()
+                        .map(|sync_error| format!("; directory sync also failed: {sync_error}"))
+                        .unwrap_or_default();
+                    return Err(error(format!(
+                        "Revision conflict: rollback failed; inspect active subtitle {} and saved versions near {}: {rollback_error}{sync_note}",
+                        path.display(),
+                        autosave_path.display()
+                    )));
+                }
+            }
         }
         sync_directories(path, directory).map_err(|e| {
             error(format!(
@@ -347,7 +506,7 @@ pub(super) fn write_with_autosave(
     Ok(autosave_path)
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", windows)))]
 mod tests {
     use super::*;
 

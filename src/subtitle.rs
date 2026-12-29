@@ -249,3 +249,5 @@ struct Document {
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, windows))]
+mod windows_tests;

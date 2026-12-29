@@ -955,7 +955,10 @@ mod tests {
         let editable_path = data["editable_path"].as_str().unwrap().to_owned();
         let backup_path = data["backup_path"].as_str().unwrap().to_owned();
         let prepared_revision = data["revision"].as_str().unwrap().to_owned();
-        assert_eq!(editable_path, source_path);
+        assert_eq!(
+            std::path::Path::new(&editable_path),
+            fs::canonicalize(&source_path).unwrap()
+        );
         assert_eq!(fs::read_to_string(&backup_path).unwrap(), original);
         assert!(server.require_editable_file(&backup_path).is_err());
         let edited = server.clone().replace_text(Parameters(ReplaceArgs {
@@ -981,7 +984,10 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned();
-        assert_ne!(next_backup, backup_path);
+        assert_ne!(
+            std::path::Path::new(&next_backup),
+            std::path::Path::new(&backup_path)
+        );
         assert!(fs::read_to_string(next_backup).unwrap().contains("Changed"));
         assert!(server.require_editable_file(&editable_path).is_ok());
     }
