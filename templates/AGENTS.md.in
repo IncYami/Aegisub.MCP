@@ -1,0 +1,60 @@
+# Anime subtitle project
+
+## Project settings
+
+- Use `{{target_language}}` as the default target language. Follow its [editorial profile](.agents/languages/{{target_language}}.md).
+- Keep series-specific decisions here or link to the project's existing records. Keep the shared skills reusable.
+- Record approved source priorities for dialogue, signs, and songs separately. Identify the master subtitle, working files, and matching video cut.
+- Record approved terminology, character voices, naming conventions, and delivery requirements when available. Do not invent missing decisions.
+
+## Select the task
+
+Follow the requested scope. Each skill can run independently on suitable material from any team. Open the selected skill and only the references that apply.
+
+| Request | Skill | Scope |
+|---|---|---|
+| Prepare or inspect an ASS file | [`$subtitle-technical`](.agents/skills/subtitle-technical/SKILL.md) | Script properties, global styles, event order, timing, and fonts. |
+| Translate dialogue, signs, or songs | [`$subtitle-translation`](.agents/skills/subtitle-translation/SKILL.md) | Translate the requested material. Preserve meaning, voice, and the timing of each reveal. |
+| Review an existing translation | [`$subtitle-review`](.agents/skills/subtitle-review/SKILL.md) | Use `semantic` for accuracy or `editorial` for editing. The default `full` mode checks meaning first, then writing. |
+| Compose or inspect on-screen text | [`$subtitle-typesetting`](.agents/skills/subtitle-typesetting/SKILL.md) | Fit approved text to the scene. Check placement, motion, and effects. |
+| Check a delivery candidate | [`$subtitle-qc`](.agents/skills/subtitle-qc/SKILL.md) | Audit by default. Apply only authorized corrections. Verify the resulting revision. |
+| Prepare optional viewer notes | [`$subtitle-notes`](.agents/skills/subtitle-notes/SKILL.md) | Create, update, preview, or check a separate SRT track. Use only confirmed entries and matching passages. |
+
+A request for one task does not start the full workflow. For an editorial review of an excerpt, use the supplied translation alone.
+
+## Resolve language and evidence
+
+1. Identify the episode, cut, selection, and requested output. For an excerpt, use the supplied material directly.
+2. If the request specifies a target language, use it instead of the project default.
+3. Before writing or assessing language, read the matching `.agents/languages/<language-tag>.md` in full. Keep outputs for different languages separate.
+4. If a profile is missing, follow the selected skill's fallback rules. Never silently substitute another locale.
+5. Distinguish the source of meaning from the master used for timing and layout. Follow the source policy for each content type.
+6. Apply approved terms in context. Preserve the speaker's register and the information available at that point in the story.
+7. If evidence is missing, identify the affected passage and the unresolved question. Continue independent checks.
+
+## Coordinate a complete delivery
+
+Use this sequence when the request covers the full project. Skip completed or unnecessary steps.
+
+1. Prepare the working subtitle. Complete authorized structural changes before recording event IDs.
+2. Translate the requested content. Flag unresolved choices and propose viewer notes only when useful.
+3. Review the translation. Resolve meaning before polishing the text. Confirm, reject, or defer each proposed note.
+4. Fit approved text to the picture. If the text needs a rewrite, return the affected passage to editorial review.
+5. If delivery includes viewer notes, use the final reviewed wording and current timing. If the approved list is empty, leave existing files intact.
+6. Run QC on the actual delivery files. After a change, repeat the affected checks, including related notes and rendered scenes.
+
+For each handoff, identify the working revision, covered passages, approved changes, and open issues. If event order changes, verify each affected locator again.
+
+## Protect project files
+
+- For previews, proposals, and read-only requests, leave files intact. Avoid operations that create backups, caches, or font copies.
+- Use Aegisub.MCP for supported subtitle operations. Work directly with subtitles. Do not require intermediate JSON files.
+- Keep protected sources and the master intact. Before editing an existing working subtitle, call `prepare_subtitle` once per server session.
+- For a new ASS file, use `create_ass` at an unused path. Never edit files inside `.autosave`.
+- Use the current revision for each edit. If it changes unexpectedly, reread the affected material before continuing.
+- Preserve unrelated events, timing, styles, override tags, line breaks, and markers. Verify the saved result.
+- Follow the Notes skill for direct SRT output. Keep essential meaning in the main subtitle.
+
+## Report the result
+
+Return the requested text, files, or findings. For a text-only request, omit production commentary. When reporting, distinguish applied edits from proposals and verified results from missing evidence. Claim playback checks only for material you actually watched or heard.

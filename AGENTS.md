@@ -70,7 +70,7 @@ Use these terms consistently. Preserve literal ASS field names and API identifie
 ## Layout
 
 - `build.rs` indexes templates for the executable. Include `templates/` in package builds.
-- `src/project.rs` installs missing skills and the selected language profile under `.agents/`. Preserve local customizations.
+- `src/project.rs` installs skills and the selected language profile under `.agents/`. It renders `templates/AGENTS.md.in` as the project root `AGENTS.md`. Preserve existing files.
 - `src/mcp.rs` defines the tool interface and adapts arguments for the subtitle core.
 - `src/subtitle/ass.rs` parses ASS syntax and preserves the original structure.
 - `src/subtitle/query.rs` presents events. `edit.rs` validates and writes changes.

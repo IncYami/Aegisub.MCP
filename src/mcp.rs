@@ -443,7 +443,7 @@ struct BatchArgs {
 #[tool_router]
 impl SubtitleServer {
     #[tool(
-        description = "Initialize a subtitle project at an absolute project_path. Install the six subtitle skills and the target_language profile (default pt-BR) under .agents. Create missing files only. Report unchanged and customized files separately. Set dry_run to true to preview the changes."
+        description = "Initialize a subtitle project at an absolute project_path. Create AGENTS.md at the project root. Install six subtitle skills and the target_language profile (default pt-BR) under .agents. Preserve existing files. Report the root file status in agents_md. Set dry_run to true to preview the changes."
     )]
     fn initialize_project(
         &self,
@@ -891,6 +891,8 @@ mod tests {
         let output = result.structured_content.unwrap();
         assert_eq!(output["target_language"], "pt-BR");
         assert_eq!(output["dry_run"], false);
+        assert_eq!(output["agents_md"], "created");
+        assert!(root.join("AGENTS.md").is_file());
         assert!(root.join(".agents/languages/pt-BR.md").is_file());
         assert!(server.editable_files.lock().unwrap().is_empty());
     }

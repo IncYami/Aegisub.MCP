@@ -7,8 +7,18 @@ use std::{
 
 const TEMPLATES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 
+const PROJECT_INSTRUCTIONS: &str = include_str!("../templates/AGENTS.md.in");
+
+#[derive(Debug, PartialEq, Eq)]
+enum FileState {
+    Missing,
+    Unchanged,
+    Preserved,
+}
+
 #[derive(Debug, Serialize)]
 pub(crate) struct ProjectResult {
+    agents_md: &'static str,
     project_path: PathBuf,
     target_language: &'static str,
     dry_run: bool,
@@ -67,6 +77,23 @@ fn check_parents(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn inspect(path: &Path, bytes: &[u8]) -> Result<FileState, String> {
+    check_parents(path)?;
+    let Some(meta) = metadata(path)? else {
+        return Ok(FileState::Missing);
+    };
+    if !meta.is_file() {
+        return Err(format!("Expected a file at {}", path.display()));
+    }
+    if meta.len() == bytes.len() as u64
+        && fs::read(path).map_err(|e| format!("Cannot read {}: {e}", path.display()))? == bytes
+    {
+        Ok(FileState::Unchanged)
+    } else {
+        Ok(FileState::Preserved)
+    }
+}
+
 fn install(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let parent = path.parent().unwrap();
     fs::create_dir_all(parent)?;
@@ -102,7 +129,16 @@ pub(crate) fn initialize(
     }
     let agents = root.join(".agents");
     let selected = format!("languages/{target_language}.md");
+    let instructions = PROJECT_INSTRUCTIONS.replace("{{target_language}}", target_language);
+    let instructions_path = root.join("AGENTS.md");
+    let instructions_state = inspect(&instructions_path, instructions.as_bytes())?;
     let mut result = ProjectResult {
+        agents_md: match instructions_state {
+            FileState::Missing if dry_run => "would_create",
+            FileState::Missing => "created",
+            FileState::Unchanged => "unchanged",
+            FileState::Preserved => "preserved",
+        },
         project_path: root.to_owned(),
         target_language,
         dry_run,
@@ -119,27 +155,18 @@ pub(crate) fn initialize(
             continue;
         }
         let destination = agents.join(name);
-        check_parents(&destination)?;
-        match metadata(&destination)? {
-            None if dry_run => result.would_create.push(name),
-            None => pending.push((name, destination, bytes)),
-            Some(meta) if !meta.is_file() => {
-                return Err(format!("Expected a file at {}", destination.display()));
-            }
-            Some(meta) => {
-                if meta.len() == bytes.len() as u64
-                    && fs::read(&destination)
-                        .map_err(|e| format!("Cannot read {}: {e}", destination.display()))?
-                        == bytes
-                {
-                    result.unchanged.push(name);
-                } else {
-                    result.preserved.push(name);
-                }
-            }
+        match inspect(&destination, bytes)? {
+            FileState::Missing if dry_run => result.would_create.push(name),
+            FileState::Missing => pending.push((Some(name), destination, bytes)),
+            FileState::Unchanged => result.unchanged.push(name),
+            FileState::Preserved => result.preserved.push(name),
         }
     }
 
+    // Publish the instructions only after their skill and profile links can resolve.
+    if !dry_run && instructions_state == FileState::Missing {
+        pending.push((None, instructions_path, instructions.as_bytes()));
+    }
     for (name, destination, bytes) in pending {
         check_parents(&destination)?;
         install(&destination, bytes).map_err(|e| {
@@ -149,7 +176,9 @@ pub(crate) fn initialize(
                 result.created.len()
             )
         })?;
-        result.created.push(name);
+        if let Some(name) = name {
+            result.created.push(name);
+        }
     }
     Ok(result)
 }
@@ -165,9 +194,15 @@ mod tests {
         let preview = initialize(&root, "pt-br", true).unwrap();
         assert!(!root.exists());
         assert!(preview.created.is_empty());
+        assert_eq!(preview.agents_md, "would_create");
 
         let result = initialize(&root, "pt-BR", false).unwrap();
         assert_eq!(result.created, preview.would_create);
+        assert_eq!(result.agents_md, "created");
+        let instructions = fs::read_to_string(root.join("AGENTS.md")).unwrap();
+        assert!(instructions.contains("(.agents/languages/pt-BR.md)"));
+        assert!(!instructions.contains("{{"));
+        assert!(!root.join(".agents/AGENTS.md").exists());
         let agents = root.join(".agents");
         let skills = agents.join("skills");
         assert_eq!(fs::read_dir(&skills).unwrap().count(), 6);
@@ -179,6 +214,7 @@ mod tests {
             "qc",
             "notes",
         ] {
+            assert!(instructions.contains(&format!("(.agents/skills/subtitle-{name}/SKILL.md)")));
             let skill = skills.join(format!("subtitle-{name}"));
             assert!(skill.join("SKILL.md").is_file());
             assert!(skill.join("agents/openai.yaml").is_file());
@@ -201,6 +237,7 @@ mod tests {
         let repeat = initialize(&root, "pt-BR", false).unwrap();
         assert!(repeat.created.is_empty());
         assert_eq!(result.created, repeat.unchanged);
+        assert_eq!(repeat.agents_md, "unchanged");
     }
 
     #[test]
@@ -217,11 +254,13 @@ mod tests {
         fs::write(root.join("AGENTS.md"), "Project").unwrap();
         fs::remove_file(agents.join(missing)).unwrap();
         let preview = initialize(root, "pt-BR", true).unwrap();
+        assert_eq!(preview.agents_md, "preserved");
         assert_eq!(preview.preserved, custom);
         assert_eq!(preview.would_create, [missing]);
         assert!(!agents.join(missing).exists());
         let result = initialize(root, "pt-BR", false).unwrap();
         assert_eq!(result.created, [missing]);
+        assert_eq!(result.agents_md, "preserved");
         assert_eq!(result.preserved, custom);
         assert!(agents.join(missing).is_file());
         for name in custom {
@@ -234,6 +273,40 @@ mod tests {
             fs::read_to_string(root.join("AGENTS.md")).unwrap(),
             "Project"
         );
+    }
+
+    #[test]
+    fn project_upgrade_only_adds_missing_instructions() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let installed = initialize(root, "pt-BR", false).unwrap();
+        let path = root.join("AGENTS.md");
+        fs::remove_file(&path).unwrap();
+        let preview = initialize(root, "pt-BR", true).unwrap();
+        assert_eq!(preview.agents_md, "would_create");
+        assert!(preview.would_create.is_empty());
+        assert!(!path.exists());
+
+        let upgrade = initialize(root, "pt-br", false).unwrap();
+        assert_eq!(upgrade.agents_md, "created");
+        assert!(upgrade.created.is_empty());
+        assert_eq!(upgrade.unchanged, installed.created);
+        assert!(path.is_file());
+    }
+
+    #[test]
+    fn project_instructions_conflict_prevents_partial_installation() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        fs::create_dir(root.join("AGENTS.md")).unwrap();
+        for dry_run in [true, false] {
+            assert!(
+                initialize(root, "pt-BR", dry_run)
+                    .unwrap_err()
+                    .contains("AGENTS.md")
+            );
+            assert!(!root.join(".agents").exists());
+        }
     }
 
     #[test]
@@ -261,6 +334,7 @@ mod tests {
         fs::create_dir_all(&conflict).unwrap();
         assert!(initialize(&root, "pt-BR", false).is_err());
         assert!(conflict.is_dir());
+        assert!(!root.join("AGENTS.md").exists());
         assert!(!agents.join("languages").exists());
     }
 
@@ -273,6 +347,7 @@ mod tests {
         fs::create_dir(&agents).unwrap();
         std::os::unix::fs::symlink(outside.path(), agents.join("skills")).unwrap();
         assert!(initialize(temp.path(), "pt-BR", false).is_err());
+        assert!(!temp.path().join("AGENTS.md").exists());
         assert!(fs::read_dir(outside.path()).unwrap().next().is_none());
         assert!(!agents.join("languages").exists());
     }

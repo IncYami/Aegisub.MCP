@@ -24,7 +24,7 @@ A local MCP server written in Rust for reading and editing ASS `Dialogue` events
 | `src/subtitle/timing.rs` | Analyze subtitle timing against frame timestamps and shot boundaries, cache keyframes/timecodes in `.keyframes/`, and apply reviewed timing patches atomically. |
 | `src/subtitle.rs` | Shared types and interfaces between subtitle modules. |
 | `build.rs` | Index the skill and language templates for inclusion in the executable. |
-| `src/project.rs` | Preview or install project files under `.agents/` without replacing existing files. |
+| `src/project.rs` | Install the root `AGENTS.md`, six skills, and one language profile. Preserve existing files. |
 | `src/mcp.rs` | Expose operations as MCP tools. |
 | `src/main.rs` | Start the MCP server over `stdio`. |
 
@@ -74,7 +74,7 @@ Before committing Rust changes, run `nix-shell --run 'cargo fmt && cargo clippy 
 
 ## Available tools
 
-- [`initialize_project`](#initialize-a-project) installs six subtitle skills and one editorial profile. Pass the absolute `project_path`. The optional `target_language` defaults to `pt-BR`. Set `dry_run` to `true` for a preview.
+- [`initialize_project`](#initialize-a-project) installs the root `AGENTS.md`, six subtitle skills, and one editorial profile. Pass the absolute `project_path`. The optional `target_language` defaults to `pt-BR`. Set `dry_run` to `true` for a preview.
 - `prepare_subtitle`: save an original copy of an existing ASS, SSA, SRT, or WebVTT subtitle before editing it in place. Pass `source_path`. The tool creates `.autosave/` beside the subtitle and saves a file named like `episode.2026-10-08T14-30-15.123456789Z.ORIGINAL.ass`. It returns `editable_path`, `backup_path`, and the current revision. Existing original copies are never overwritten.
 - `create_ass`: create an empty `.ass` with a complete base script and style. Pass a new `destination_path` and optionally `title`, `play_res_x`, `play_res_y`, `font_name`, and `font_size`. Existing files are never overwritten. The result includes `working_path` and its initial revision.
 - `collect_fonts`: inspect fonts used by an ASS subtitle and copy their installed files. Pass `ass_path` and optionally `destination_path`. By default, it creates a `fonts/` directory beside the ASS. It reads style fonts and inline `\\fn`, `\\b`, and `\\i` overrides, checks characters against fontconfig coverage, and reports missing fonts, glyphs, or requested bold/italic faces in structured warnings. It copies each selected TTF, OTF, TTC, or OTC file unchanged, including variable fonts and collections. Files use organized names such as `Lato-Bold.ttf` or `Inter-Variable.ttf`. Existing files are never overwritten; a content hash is added to the name if a different file already uses it.
@@ -136,9 +136,13 @@ Call `initialize_project` with the project directory on the server. Omit the `.a
 
 To install the files, omit `dry_run` or set it to `false`. The tool creates missing directories, including the project root. It installs each skill with its references and interface metadata under `.agents/skills/`. It writes the selected editorial profile to `.agents/languages/<language-tag>.md`. Server startup alone does not install files.
 
+After installing the skills and profile, the tool creates `AGENTS.md` in the project root. The [project template](templates/AGENTS.md.in) uses the selected language as the project default. It links to the editorial profile and each skill. It explains how to select an independent task or coordinate a complete delivery. Add series-specific sources, terminology, and delivery rules to the project copy.
+
+For an existing project, run the same tool to add missing instructions. If `AGENTS.md` already exists, the tool keeps its contents, even when you select another language. Review the existing instructions before changing the project default.
+
 The executable includes the templates. You can run it outside the source tree. This version includes [Brazilian Portuguese](templates/languages/pt-BR.md) as the default and only profile. Language tags ignore ASCII case. An unavailable language returns the supported tags before any writes.
 
-The result lists paths relative to `.agents/`.
+The `agents_md` field reports the status of the root `AGENTS.md`. Its value is `would_create`, `created`, `unchanged`, or `preserved`. The four lists below contain only paths relative to `.agents/`.
 
 | Field | Meaning |
 | --- | --- |
@@ -147,7 +151,7 @@ The result lists paths relative to `.agents/`.
 | `unchanged` | Files that already match the bundled templates. |
 | `preserved` | Existing files with different contents. Review these manually before adopting template changes. |
 
-Run the tool again to restore missing files. It never replaces existing files or changes `AGENTS.md`, subtitles, or unrelated skills. Use a direct directory path without links, junctions, `..`, `.agents`, or `.autosave`. The tool checks the layout before installation. It publishes each complete file separately. If an I/O failure interrupts installation, correct the cause and retry.
+Run the tool again to restore missing files. It preserves existing files, subtitles, and unrelated skills. Use a direct directory path without links, junctions, `..`, `.agents`, or `.autosave`. The tool checks the layout before installation. It publishes each complete file separately. If an I/O failure interrupts installation, correct the cause and retry.
 
 To bundle another language, add its editorial profile to `templates/languages/<language-tag>.md` and rebuild the server. For a project-specific language, place the profile directly in `.agents/languages/`.
 
