@@ -1,0 +1,4 @@
+interface:
+  display_name: "Subtitle Notes"
+  short_description: "Create optional SRT notes from approved review entries"
+  default_prompt: "Use $subtitle-notes to create a separate SRT track from the confirmed viewer notes. Keep the main subtitle unchanged."
