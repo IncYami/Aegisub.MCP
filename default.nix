@@ -13,7 +13,6 @@ rustPlatform.buildRustPackage {
       ./Cargo.toml
       ./Cargo.lock
       ./src
-      ./docs/subtitle-style-guide.md
       ./tests/fixtures/sample.ass
     ];
   };

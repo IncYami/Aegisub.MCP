@@ -1,51 +1,101 @@
 # Aegisub.MCP
 
-This project implements a Rust MCP server for reading and editing subtitles directly, without persistent intermediate JSON files. ASS is the primary format; SRT and WebVTT have simple cue support.
+Aegisub.MCP is a Rust server for direct subtitle editing. ASS is the primary format. The server also supports simple SRT and WebVTT cues. Do not require persistent intermediate JSON files.
 
 ## Environment
 
-- Enter the environment with `nix-shell` before building or testing.
-- Run `cargo fmt`, `cargo clippy`, and `cargo test` after Rust code changes.
-- Keep ASS parsing and editing logic separate from the MCP layer.
-- Keep code comments, documentation, tool descriptions, and project messages in en-US. Chat with the user in pt-BR.
+- Enter the development environment with `nix-shell` before building or testing.
+- After Rust changes, run `cargo fmt`, `cargo clippy --all-targets -- -D warnings`, and `cargo test`.
+- Keep ASS parsing and editing separate from the MCP interface.
+- Use Brazilian Portuguese when you chat with the user.
 
 ## Git and versioning
 
-- After completing any project change, commit it and push the updated `main` branch to `origin`. Do not leave completed changes only in the local working tree.
-- Every commit that changes Rust application code must also increase the package version in `Cargo.toml` and update `Cargo.lock` in the same commit. Use semantic versioning: increase the patch number for fixes or internal changes, the minor number for new functionality while the project is in `0.x`, and the major number for incompatible changes after `1.0.0`.
-- Documentation-only, instruction-only, and Nix packaging-only changes do not require an application version increase.
+- Commit completed project changes. Push the updated `main` branch to `origin`. Do not leave completed work only in the local working tree.
+- For each commit that changes Rust application code, increase the package version in `Cargo.toml`. Update `Cargo.lock` in the same commit.
+- Increase the patch version for fixes or internal changes. During `0.x` development, increase the minor version for new features or incompatible API changes. After `1.0.0`, increase the major version for incompatible changes.
+- Changes limited to documentation, instructions, or Nix packaging do not require an application version increase.
+
+## Writing conventions
+
+Use American English for technical documentation, code comments, project messages, MCP tool descriptions, skill instructions, and skill interface metadata.
+
+Apply selected principles from ASD-STE100 Issue 9 to technical English.
+
+- Use the imperative for instructions. Prefer active voice and simple verb forms.
+- Put a condition before the action it controls. Give one action per step when practical.
+- Name the object of each action. Use one term for each concept.
+- Keep each paragraph on one topic. Remove redundant words, idioms, and contractions.
+- Aim for 20 words or fewer per instruction and 25 or fewer per descriptive sentence. Keep necessary detail even when it requires more words.
+- Preserve technical accuracy, code syntax, identifiers, tool names, and parameter names.
+- Treat these rules as writing guidance. Do not require the full STE dictionary or claim formal compliance.
+
+Write each target-language editorial profile in its own language. Preserve the original languages of examples, source material, and subtitles. Apply the requested editorial profile to creative text.
+
+## Skill development
+
+- Store reusable skills under `templates/skills/<skill-name>/`. Store editorial profiles under `templates/languages/<language-tag>.md`.
+- Keep each skill independent of individual shows, target languages, and prior workflow stages. State the inputs the task actually requires.
+- Keep `SKILL.md` concise. Describe when to use the skill in its front matter.
+- Put detailed procedures in `references/`. Link them with relative paths. Load only the references that apply to the task.
+- Keep shared guidance in one place. Put project-specific choices in the consuming project.
+- Keep style conventions and font selection in skill references. Expose editing capabilities through MCP tools.
+- Document actual tool behavior and limits. Keep proposed APIs separate from operational instructions.
+- After structural changes, validate skill metadata and relative links. Test representative tasks, including read-only requests.
+
+## Terminology
+
+Use these terms consistently. Preserve literal ASS field names and API identifiers even when they differ from the terms below.
+
+| Term | Meaning |
+|---|---|
+| Source language | Language of the material for translation |
+| Target language | Language of the resulting translation |
+| Source subtitle | Input subtitle that supplies text or context |
+| Master subtitle | Technical reference for segmentation, timing, and composition |
+| Working subtitle | File that receives edits |
+| Event | One ASS event record |
+| Dialogue | Speech, thoughts, or narration. An ASS `Dialogue:` record can also contain a song, sign, or drawing. |
+| Sign | On-screen text |
+| Song | Lyrics, including opening, ending, and insert songs |
+| Style | Named ASS formatting definition |
+| Override tag | Inline ASS formatting instruction |
+| Revision | Identifier for a specific file version |
+| Review | Check of meaning or language |
+| Audit | Verification of file contents or changes against a policy |
+| Timing | Synchronization of subtitle events |
+| Typesetting | Visual composition of subtitle events |
+| Editorial profile | Writing conventions for a target language |
 
 ## Layout
 
-- `src/subtitle/ass.rs` handles ASS syntax and preservation of the original structure.
-- `src/subtitle/query.rs` presents events for reading; `edit.rs` validates and writes changes.
-- `src/subtitle/automation/` contains typesetting transformations, including static and animated per-character gradient reconstruction.
+- `src/mcp.rs` defines the tool interface and adapts arguments for the subtitle core.
+- `src/subtitle/ass.rs` parses ASS syntax and preserves the original structure.
+- `src/subtitle/query.rs` presents events. `edit.rs` validates and writes changes.
+- `src/subtitle/automation/` handles typesetting transformations, including static and animated character gradients.
 - `src/subtitle/context.rs` aligns external tracks by time.
-- `src/subtitle/group.rs` groups exact visible text across all events, independent of style or timing, and applies one translation atomically to safe group members.
+- `src/subtitle/group.rs` groups exact visible text across styles and times. It applies a translation atomically to eligible group members.
 - `src/subtitle/timed_text.rs` parses SRT and WebVTT cues.
-- `src/subtitle/autosave.rs` creates a timestamped `.ORIGINAL` copy in a sibling `.autosave` directory before the MCP layer authorizes edits to an existing subtitle, serializes edits across server processes, and keeps the displaced version of every successful edit in the same directory.
-- `src/subtitle/ass_creation.rs` creates empty ASS working files with a configurable base script and Default style.
-- `src/subtitle/event_import.rs` inserts source subtitle events into an ASS working file without changing the source.
-- `src/subtitle/ass_lines.rs` reads ASS Dialogue fields by Format order for audit and structural edits.
-- `src/subtitle/ass_mutation.rs` updates, deletes, moves, and restores ASS event versions under revision checks.
+- `src/subtitle/autosave.rs` creates a timestamped `.ORIGINAL` copy in the sibling `.autosave` directory. It serializes edits across server processes and saves each displaced version.
+- `src/subtitle/ass_creation.rs` creates empty working files with a configurable `Default` style.
+- `src/subtitle/event_import.rs` copies events from a source subtitle. `direct_events.rs` creates new ASS events.
+- `src/subtitle/ass_lines.rs` reads `Dialogue` fields in the declared order for audits and structural edits.
+- `src/subtitle/ass_mutation.rs` updates, deletes, moves, and restores events and versions under revision checks.
 - `src/subtitle/audit.rs` compares exact ASS revisions and reports policy violations without writing.
-- `src/subtitle/font_collect.rs` tracks font usage in ASS styles and inline tags, inspects installed faces, reports missing glyphs and bold/italic variants, and copies original font files with organized names without overwriting existing files. Do not convert, subset, or split font files in the MCP.
-- `src/subtitle/timing.rs` analyzes subtitle timing against CFR/VFR frame timelines and shot boundaries (with optional `ffprobe`/`ffmpeg` probing and sibling `.keyframes/` caching) and atomically applies reviewed timing patches to registered ASS files.
-- `src/mcp.rs` defines the tool interface and adapts its arguments to the ASS core.
-- `docs/subtitle-style-guide.md` is the versioned styling guidance returned by the `get_style_guide` MCP tool. Keep generated ASS events on `Default`; use local override tags for typesetting.
-- `docs/visual-preview-proposal.md` records a future video-frame rendering workflow; visual preview is not implemented.
+- `src/subtitle/font_collect.rs` checks styles, inline tags, installed faces, variants, and glyph coverage. It copies original files without overwriting existing files. Do not convert fonts, create subsets, or split collections.
+- `src/subtitle/timing.rs` analyzes CFR and VFR timelines and shot boundaries. It can use `ffprobe` and `ffmpeg` and cache results in `.keyframes/`. It applies reviewed timing patches atomically to registered ASS files.
 
 ## Subtitle integrity
 
 - Preserve unrelated sections, order, fields, styles, comments, attachments, encoding, BOM, and line endings.
-- Read field order from `Format:`; do not assume fixed positions.
-- Separate visible text from ASS tags, escapes, and drawing segments. Do not discard unknown tags.
-- If an edit cannot preserve the structure safely, return an explicit error instead of writing an approximation.
-- Re-read the file and detect concurrent changes before writing. Validate an entire batch before writing any edit.
-- Do not overwrite `tests/fixtures/sample.ass`. Use temporary copies in tests.
-- Require a successful original copy before registering an existing subtitle for in-place MCP edits. Edit tools must accept only files registered in the current server session. Never edit a file inside `.autosave`.
+- Read field order from `Format:`. Do not assume fixed positions.
+- Separate visible text from ASS tags, escapes, and drawings. Preserve unknown tags.
+- If an edit cannot preserve the structure safely, return an explicit error without writing.
+- Before you write, validate the entire batch. Read the file again to detect concurrent changes.
+- Use temporary copies of `tests/fixtures/sample.ass` in tests. Never overwrite the original fixture.
+- Before you register an existing subtitle for editing, require a successful original copy.
+- Accept edits only for files registered in the current server session. Never edit a file inside `.autosave`.
 
 ## References
 
-- `tests/fixtures/sample.ass` is a real-world test fixture committed under a neutral filename.
-- Consult the libass ASS format guide and Aegisub override tag manual when making syntax or rendering decisions.
+For syntax and rendering decisions, consult the [libass ASS format guide](https://github.com/libass/libass/wiki/ASS-File-Format-Guide) and the [Aegisub override tag manual](https://aegisub.org/docs/latest/ass_tags/).

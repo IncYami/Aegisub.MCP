@@ -426,15 +426,6 @@ struct BatchArgs {
 #[tool_router]
 impl SubtitleServer {
     #[tool(
-        description = "Read the project's ASS subtitle style guide. Use it before choosing fonts or typesetting tags. It explains the Lato Default style for new scripts, preservation of existing master styles, Google Fonts suggestions, and local override tags. Read-only; no subtitle file is changed."
-    )]
-    fn get_style_guide(&self) -> CallToolResult {
-        CallToolResult::structured(serde_json::json!({
-            "guide": include_str!("../docs/subtitle-style-guide.md")
-        }))
-    }
-
-    #[tool(
         description = "Inspect fonts used by an ASS subtitle and copy the matching installed font files without changing their contents. Reads style fonts and inline font overrides, checks used glyphs against fontconfig character coverage, and warns when a font or requested bold/italic face is missing. Copies original TTF, OTF, TTC, or OTC files once each with organized filenames; variable fonts and collections remain intact. Defaults to a fonts directory beside ass_path; destination_path may select another directory. Never edits the subtitle or overwrites existing font files. Returns copied files and structured warnings."
     )]
     fn collect_fonts(&self, Parameters(args): Parameters<CollectFontsArgs>) -> CallToolResult {
@@ -837,7 +828,15 @@ impl ServerHandler for SubtitleServer {
                 env!("CARGO_PKG_NAME"),
                 env!("CARGO_PKG_VERSION"),
             ))
-            .with_instructions("Before editing an existing ASS, SRT, or WebVTT subtitle, call prepare_subtitle; it backs up and registers the original. Fetch the current revision before every edit. New ASS files start with create_ass, then create_ass_events or insert_events_from_source. Preserve existing master styles, layers, timing, and tags unless an edit explicitly requests changes. New scripts use Default with local override tags. Each edit saves an autosave. Use audit_subtitle against a known baseline before delivery. Read get_style_guide for font and typesetting guidance. Context matches are timing candidates; diagnose_context exposes ambiguity. collect_fonts reports installed font coverage.")
+            .with_instructions(concat!(
+                "Before you edit an existing subtitle, call prepare_subtitle to back up and register the file. ",
+                "Check the current revision before each edit. Each edit saves the previous version. ",
+                "To start a new ASS file, call create_ass. Add events with create_ass_events or insert_events_from_source. ",
+                "Preserve styles, layers, timing, and tags unless the user requests changes. ",
+                "Check ambiguous timing matches with diagnose_context. ",
+                "Use collect_fonts to check font coverage and copy font files. ",
+                "Before delivery, compare the ASS file with a known baseline using audit_subtitle."
+            ))
     }
 }
 
@@ -852,21 +851,6 @@ mod tests {
         assert_eq!(info.server_info.version, env!("CARGO_PKG_VERSION"));
         assert!(info.capabilities.tools.is_some());
         assert!(info.instructions.is_some());
-    }
-
-    #[test]
-    fn style_guide_tool_exposes_project_convention() {
-        let result = SubtitleServer::default().get_style_guide();
-        assert_ne!(result.is_error, Some(true));
-        let guide = result.structured_content.unwrap()["guide"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        assert!(guide.contains("For a new script created with `create_ass`"));
-        assert!(guide.contains("When editing an existing master"));
-        assert!(guide.contains("Permanent Marker"));
-        assert!(guide.contains("Tinos"));
-        assert!(guide.contains("Use `update_ass_events`"));
     }
 
     #[test]

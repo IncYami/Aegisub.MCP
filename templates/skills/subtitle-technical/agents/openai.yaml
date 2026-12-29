@@ -1,0 +1,4 @@
+interface:
+  display_name: "ASS Subtitle Preparation"
+  short_description: "Check ASS properties, styles, timing, and fonts"
+  default_prompt: "Use $subtitle-technical to audit this ASS file without changing the subtitle or copying fonts."

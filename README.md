@@ -13,7 +13,6 @@ A local MCP server written in Rust for reading and editing ASS `Dialogue` events
 | `src/subtitle/context.rs` | Align external context tracks with the master track by time. |
 | `src/subtitle/group.rs` | Group exact visible text across a subtitle and apply one translation to every safe occurrence. |
 | `src/subtitle/timed_text.rs` | Parse simple SRT and WebVTT cues while retaining their byte ranges. |
-| `src/subtitle/backup.rs` | Create a timestamped backup before registering an existing subtitle for in-place edits. |
 | `src/subtitle/autosave.rs` | Serialize writes across MCP processes and preserve the displaced subtitle version during an atomic exchange. |
 | `src/subtitle/ass_creation.rs` | Create an empty ASS script with a configurable base style. |
 | `src/subtitle/event_import.rs` | Copy source subtitle cues into ASS Dialogue events. |
@@ -75,7 +74,6 @@ Before committing Rust changes, run `nix-shell --run 'cargo fmt && cargo clippy 
 
 - `prepare_subtitle`: save an original copy of an existing ASS, SSA, SRT, or WebVTT subtitle before editing it in place. Pass `source_path`. The tool creates `.autosave/` beside the subtitle and saves a file named like `episode.2026-10-08T14-30-15.123456789Z.ORIGINAL.ass`. It returns `editable_path`, `backup_path`, and the current revision. Existing original copies are never overwritten.
 - `create_ass`: create an empty `.ass` with a complete base script and style. Pass a new `destination_path` and optionally `title`, `play_res_x`, `play_res_y`, `font_name`, and `font_size`. Existing files are never overwritten. The result includes `working_path` and its initial revision.
-- `get_style_guide`: read the project style guide through MCP before choosing a font or planning typesetting. It is read-only and returns the versioned guide in `docs/subtitle-style-guide.md`.
 - `collect_fonts`: inspect fonts used by an ASS subtitle and copy their installed files. Pass `ass_path` and optionally `destination_path`. By default, it creates a `fonts/` directory beside the ASS. It reads style fonts and inline `\\fn`, `\\b`, and `\\i` overrides, checks characters against fontconfig coverage, and reports missing fonts, glyphs, or requested bold/italic faces in structured warnings. It copies each selected TTF, OTF, TTC, or OTC file unchanged, including variable fonts and collections. Files use organized names such as `Lato-Bold.ttf` or `Inter-Variable.ttf`. Existing files are never overwritten; a content hash is added to the name if a different file already uses it.
 - `insert_events_from_source`: insert source events into an ASS working file. Pass `destination_path`, its current `expected_revision`, `source_path`, and one or more `source_ids`. The source may be ASS, SRT, or WebVTT. The source is never changed; all requested events are inserted together or none are inserted.
 - `create_ass_events`: create Dialogue events directly in an editable ASS working file. Pass `destination_path`, its current `expected_revision`, and an `events` array. Each event requires `start` and `end` in `h:mm:ss.cc` form plus raw ASS `text`; optional `style` defaults to `Default`, with optional `layer`, `name`, `margin_l`, `margin_r`, `margin_v`, and `effect`. The destination Events `Format:` line controls field order. All entries are validated before any write, and text may include commas, `\\N`, `\\h`, and override tags.
@@ -121,9 +119,15 @@ This gives near-white bold text, a black 3.75-pixel outline, a partially transpa
 
 Lato is the default for the translated subtitle. It is available from [Google Fonts](https://fonts.google.com/specimen/Lato) under the SIL Open Font License. Its [published character sets](https://github.com/google/fonts/blob/main/ofl/lato/METADATA.pb) cover Latin, Greek, and Cyrillic, but not Japanese. Japanese text imported during translation may be shown through the renderer's installed CJK font fallback, such as [Noto Sans CJK JP](https://github.com/notofonts/noto-cjk); this depends on the viewer's fonts and is not encoded as a second style in the ASS. Install Lato for predictable final rendering and a CJK font if you need to preview untranslated Japanese cues. Use `font_name` to choose a different primary font for another target language. Creating the ASS does not download or embed font files.
 
-## Recommended styling and typesetting
+## Subtitle preparation skill
 
-Keep every Dialogue event on `Default`. Use local override tags in the event text when a sign, note, title, or other on-screen element needs a different font or appearance. The [ASS subtitle style guide](docs/subtitle-style-guide.md) suggests Google Fonts such as Permanent Marker for Latin-script marker lettering, Tinos for a Times-like serif, and Japanese-capable fonts for Japanese text. It also explains font coverage, rendering checks, and the current MCP tag-editing limitation. MCP clients can retrieve the same guide with `get_style_guide`; no extra styles are added to generated ASS files.
+Version 0.9 moves style guidance out of the MCP tool list. Remove the old guide call from client workflows.
+
+For a local installation, copy the entire [subtitle-technical](templates/skills/subtitle-technical/SKILL.md) directory from this repository to `.agents/skills/subtitle-technical/` in your project. Keep its `references/` and `agents/` directories together. Check for local changes before you replace an existing copy. Starting the server does not install skills.
+
+The [style profile](templates/skills/subtitle-technical/references/styles.md) describes `Default`, `Song`, and `Sign`. The [font reference](templates/skills/subtitle-technical/references/fonts.md) covers font selection, local overrides, and coverage checks. The server still creates only `Default`. Assigning a style to an event does not create its definition.
+
+Preserve the original styles, layers, and override tags when you edit a master subtitle. For deliberate changes to raw ASS text, inspect the event with `get_event` and `include_raw: true`. Use `update_ass_events` for the change. Check the result in a renderer.
 
 ## Collecting fonts for a project
 
@@ -175,6 +179,22 @@ Gradient reconstruction uses the event style color when the first character has 
 
 ## Project status
 
-Event reading and filtering, individual and batch editing, exact repeated-text grouping, empty ASS creation, direct ASS event creation, source-event insertion, ASS event field/tag editing, deletion, movement, version restoration, revision audit, mixed-format temporal context alignment, video-aware timing analysis and atomic application with `.keyframes/` caching, and supported per-character gradient reconstruction are implemented. Remaining work includes more typesetting effects, inline markup editing for SRT/WebVTT, and visual rendering checks. Video preview is described for future work in `docs/visual-preview-proposal.md`. The real-world ASS fixture in `tests/fixtures/sample.ass` is used only through temporary copies in editing tests.
+The server supports direct ASS edits, revision audits, font collection, timing, and the other operations in [Available tools](#available-tools). Atomic exchange of existing files requires Linux. Tests that edit the ASS fixture use temporary copies.
+
+### Timing review
+
+Use actual frame timestamps for variable frame rates. Treat each event as a half-open interval `[start, end)`. A codec keyframe alone cannot confirm a cut. Check the proposed boundaries against the video and audio before applying them.
+
+See the [timing procedure](templates/skills/subtitle-technical/references/timing.md) for shot alignment, gap closure, and review. Future work includes confidence estimates for detected cuts and validation on rendered sequences with intentional pauses and overlapping speakers.
+
+### Planned visual preview
+
+The server does not yet render video previews. Other open tasks include more typesetting effects and inline markup editing for SRT and WebVTT.
+
+A future preview should take a video, an ASS path and revision, an offset, and timestamps or an event ID. Decode frames by timestamp. Render all active events in layer order. Return the image, effective resolution, both timelines, active IDs, renderer versions, and font warnings.
+
+- Reject stale revisions. Keep input files intact. Limit image dimensions, output size, and batch size. Clean up temporary frames.
+- Test nonzero offsets, variable frame rates, overlapping signs, missing glyphs, and position changes. Compare static and animated samples with Aegisub or libass.
+- Check several frames for motion. Verify signs against the image even when a dialogue cue overlaps in time. After an edit, render the new revision again.
 
 Syntax references: [libass ASS format guide](https://github.com/libass/libass/wiki/ASS-File-Format-Guide) and [Aegisub override tag manual](https://aegisub.org/docs/latest/ass_tags/).
