@@ -1,4 +1,4 @@
-use crate::subtitle;
+use crate::{project, subtitle};
 use rmcp::{
     ServerHandler, handler::server::wrapper::Parameters, model::CallToolResult, schemars, tool,
     tool_handler, tool_router,
@@ -162,6 +162,23 @@ struct ReplaceGroupArgs {
     expected_revision: String,
     source_text: String,
     translated_text: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct InitializeProjectArgs {
+    /// Absolute path to the project directory. Omit the .agents suffix.
+    project_path: PathBuf,
+    /// Target editorial profile. Defaults to pt-BR.
+    #[serde(default = "default_language")]
+    target_language: String,
+    /// List missing files without creating any files or directories.
+    #[serde(default)]
+    dry_run: bool,
+}
+
+fn default_language() -> String {
+    "pt-BR".into()
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -425,6 +442,19 @@ struct BatchArgs {
 
 #[tool_router]
 impl SubtitleServer {
+    #[tool(
+        description = "Initialize a subtitle project at an absolute project_path. Install the six subtitle skills and the target_language profile (default pt-BR) under .agents. Create missing files only. Report unchanged and customized files separately. Set dry_run to true to preview the changes."
+    )]
+    fn initialize_project(
+        &self,
+        Parameters(args): Parameters<InitializeProjectArgs>,
+    ) -> CallToolResult {
+        match project::initialize(&args.project_path, &args.target_language, args.dry_run) {
+            Ok(result) => tool_result(Ok(result)),
+            Err(message) => tool_error(message),
+        }
+    }
+
     #[tool(
         description = "Inspect fonts used by an ASS subtitle and copy the matching installed font files without changing their contents. Reads style fonts and inline font overrides, checks used glyphs against fontconfig character coverage, and warns when a font or requested bold/italic face is missing. Copies original TTF, OTF, TTC, or OTC files once each with organized filenames; variable fonts and collections remain intact. Defaults to a fonts directory beside ass_path; destination_path may select another directory. Never edits the subtitle or overwrites existing font files. Returns copied files and structured warnings."
     )]
@@ -829,6 +859,7 @@ impl ServerHandler for SubtitleServer {
                 env!("CARGO_PKG_VERSION"),
             ))
             .with_instructions(concat!(
+                "To set up a subtitle project, call initialize_project with its directory and target language. ",
                 "Before you edit an existing subtitle, call prepare_subtitle to back up and register the file. ",
                 "Check the current revision before each edit. Each edit saves the previous version. ",
                 "To start a new ASS file, call create_ass. Add events with create_ass_events or insert_events_from_source. ",
@@ -843,6 +874,26 @@ impl ServerHandler for SubtitleServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn initialize_project_defaults_to_pt_br_and_reports_errors() {
+        let server = SubtitleServer::default();
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("New project");
+        let request =
+            |args| server.initialize_project(Parameters(serde_json::from_value(args).unwrap()));
+        let unsupported =
+            request(serde_json::json!({"project_path": root, "target_language": "zz-XX"}));
+        assert_eq!(unsupported.is_error, Some(true));
+        assert!(!root.exists());
+
+        let result = request(serde_json::json!({"project_path": root}));
+        let output = result.structured_content.unwrap();
+        assert_eq!(output["target_language"], "pt-BR");
+        assert_eq!(output["dry_run"], false);
+        assert!(root.join(".agents/languages/pt-BR.md").is_file());
+        assert!(server.editable_files.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn server_identity_matches_package_metadata() {

@@ -1,4 +1,5 @@
 mod mcp;
+mod project;
 mod subtitle;
 
 use rmcp::{ServiceExt, transport::stdio};
