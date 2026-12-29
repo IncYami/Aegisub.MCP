@@ -1,0 +1,4 @@
+interface:
+  display_name: "Subtitle Review"
+  short_description: "Review subtitle accuracy, target-language style, or both"
+  default_prompt: "Use $subtitle-review to review the selected events for accuracy and natural phrasing. Report findings without editing files."
