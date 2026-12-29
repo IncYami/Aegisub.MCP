@@ -119,11 +119,16 @@ This gives near-white bold text, a black 3.75-pixel outline, a partially transpa
 
 Lato is the default for the translated subtitle. It is available from [Google Fonts](https://fonts.google.com/specimen/Lato) under the SIL Open Font License. Its [published character sets](https://github.com/google/fonts/blob/main/ofl/lato/METADATA.pb) cover Latin, Greek, and Cyrillic, but not Japanese. Japanese text imported during translation may be shown through the renderer's installed CJK font fallback, such as [Noto Sans CJK JP](https://github.com/notofonts/noto-cjk); this depends on the viewer's fonts and is not encoded as a second style in the ASS. Install Lato for predictable final rendering and a CJK font if you need to preview untranslated Japanese cues. Use `font_name` to choose a different primary font for another target language. Creating the ASS does not download or embed font files.
 
-## Subtitle preparation skill
+## Subtitle skills
 
 Version 0.9 moves style guidance out of the MCP tool list. Remove the old guide call from client workflows.
 
-For a local installation, copy the entire [subtitle-technical](templates/skills/subtitle-technical/SKILL.md) directory from this repository to `.agents/skills/subtitle-technical/` in your project. Keep its `references/` and `agents/` directories together. Check for local changes before you replace an existing copy. Starting the server does not install skills.
+Install only the skills you need. Copy each complete skill directory from `templates/skills/` to `.agents/skills/` in your project. Include its `references/` and `agents/` directories. Check for local changes before you replace files. Starting the server does not install skills.
+
+- [Subtitle preparation](templates/skills/subtitle-technical/SKILL.md) covers ASS properties, styles, event order, timing, and fonts.
+- [Subtitle translation](templates/skills/subtitle-translation/SKILL.md) translates selected events, excerpts, or complete episodes. It reads the editorial profile for the requested target language. It does not require the preparation skill.
+
+For translation, copy the target profile from `templates/languages/` to `.agents/languages/`. For Brazilian Portuguese, use [pt-BR.md](templates/languages/pt-BR.md). Add other profiles as `.agents/languages/<language-tag>.md` in the corresponding language. Keep show-specific conventions in your project.
 
 The [style profile](templates/skills/subtitle-technical/references/styles.md) describes `Default`, `Song`, and `Sign`. The [font reference](templates/skills/subtitle-technical/references/fonts.md) covers font selection, local overrides, and coverage checks. The server still creates only `Default`. Assigning a style to an event does not create its definition.
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Subtitle Translation"
+  short_description: "Translate anime subtitles with a target-language profile"
+  default_prompt: "Use $subtitle-translation to translate the selected events into the project target language. Preserve the timing and formatting."
