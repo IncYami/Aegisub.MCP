@@ -1,0 +1,4 @@
+interface:
+  display_name: "Subtitle Typesetting"
+  short_description: "Compose ASS signs, titles, lyrics, and visual effects"
+  default_prompt: "Use $subtitle-typesetting to fit the selected signs to the video. Preserve the approved text and report any visual checks that remain open."

@@ -128,6 +128,7 @@ Install only the skills you need. Copy each complete skill directory from `templ
 - [Subtitle preparation](templates/skills/subtitle-technical/SKILL.md) covers ASS properties, styles, event order, timing, and fonts.
 - [Subtitle translation](templates/skills/subtitle-translation/SKILL.md) translates selected events, excerpts, or complete episodes. It reads the editorial profile for the requested target language. It does not require the preparation skill.
 - [Subtitle review](templates/skills/subtitle-review/SKILL.md) checks existing translations from any source. Choose `semantic` for accuracy or `editorial` for writing alone. The default `full` mode checks both. Editorial review needs no source track. Each mode supports a report without file changes.
+- [Subtitle typesetting](templates/skills/subtitle-typesetting/SKILL.md) covers signs, titles, lyrics, and positioned dialogue. Use it to inspect a composition, fit approved text, or create and repair effects. Check the result with a separate renderer.
 
 For translation and review, copy the target profile from `templates/languages/` to `.agents/languages/`. For Brazilian Portuguese, use [pt-BR.md](templates/languages/pt-BR.md). Add other profiles as `.agents/languages/<language-tag>.md` in the corresponding language. Keep show-specific conventions in your project.
 
