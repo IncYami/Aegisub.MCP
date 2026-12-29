@@ -1,0 +1,4 @@
+interface:
+  display_name: "Subtitle QC"
+  short_description: "Check subtitle quality and verify release readiness"
+  default_prompt: "Use $subtitle-qc to audit this subtitle for delivery without changing files. Report confirmed defects and any checks that remain open."
