@@ -1,5 +1,7 @@
 # Review subtitle files with Aegisub.MCP
 
+Use the shared [MCP file guide](../../../references/mcp.md) for registration, revision checks, audits, and recovery. Use this reference for review-specific edits and verification.
+
 ## Inspect the translation
 
 1. Identify the working subtitle and protected sources. If the user requests a separate output, copy the complete translation to an unused destination before editing. Keep the source structure.
@@ -8,18 +10,18 @@
 4. Use `include_raw: true` to inspect formatting when necessary. Check text, timing, style, and surrounding events before classifying a line. A style name alone cannot establish its role.
 5. Use `list_text_groups` to find recurring text when helpful. Check each occurrence in context. Identical text can serve different purposes. Apply corrections by individual ID.
 
-For a read-only review, return findings without calling `prepare_subtitle`, writing logs, or changing files. If the server is unavailable, inspect readable files without writing. Report pending corrections separately.
+For a read-only review, return findings without changing files.
+For incremental review, pair `changed_since_path` with `changed_since_revision` only when event counts and positions remain stable.
+Check neighboring lines. After a structural edit, use the full ASS audit and verify the ID map.
 
 ## Apply corrections
 
-1. Call `prepare_subtitle` on the working subtitle only. This registers the same file for edits. Keep `backup_path` and the initial revision for comparison. Never edit files in `.autosave`.
-2. If the revision differs from the one you reviewed, check the affected events again. After a server restart, register the working file again.
-3. Change visible text only. Preserve all event IDs, order, timing, layers, styles, margins, names, effects, comments, attachments, and unrelated sections.
-4. Preserve numbered markers such as `{1}` and `{2}` exactly once each, in order. Keep each override on its intended span. Preserve the sequence and function of `\N`, `\n`, and `\h`. Never insert a physical newline into an ASS event.
-5. Leave drawings, read-only events, and unsupported effects intact. Record proposed corrections that require manual formatting. Do not bypass text validation with raw ASS updates.
-6. For a batch, call `replace_text_batch` with `path`, `expected_revision`, and `edits`. Use `editable_path` as the path. Each edit contains a unique `id` and the final `visible_text`. For one event, use `replace_text`. Skip unchanged events and empty batches.
-7. If validation rejects a batch, correct the invalid edits before retrying. If another writer changes the revision, reread the file and reconcile pending changes. Never retry stale edits blindly.
-8. Use the returned revision after each write. Update the episode Journal with the actual outcome of each completed batch.
+1. Prepare the working subtitle as described in the shared guide. Keep the reviewed baseline.
+2. Change only visible text. Preserve emphasis, markers, line breaks, timing, and all other fields.
+3. For a unique correction within one text span, use `replace_segment`. Never cross an override block.
+4. For a whole event, use `replace_text`. For related events, use `replace_text_batch` with distinct IDs.
+5. Leave drawings and read-only effects intact. Record proposed corrections that require manual formatting.
+6. Verify each batch before updating the episode Journal.
 
 ## Verify the result
 

@@ -35,7 +35,7 @@ Decide separately whether to report or apply changes. If the user requests findi
 
 ## Review each scene
 
-- For files, follow [File workflow](references/files.md). For excerpts, preserve IDs, timestamps, speaker labels, line breaks, `\N`, and numbered markers. Keep emphasis on the corresponding words.
+- For files, first read [MCP file operations](../../references/mcp.md), then follow [File workflow](references/files.md). For semantic or full review with supporting tracks, also read [cross-track context](../../references/context.md). For excerpts, preserve IDs, timestamps, speaker labels, line breaks, `\N`, and numbered markers. Keep emphasis on the corresponding words.
 - Read complete exchanges across event and batch boundaries. Keep a clear reason for every proposed change. Retain good solutions.
 - In `full`, carry the corrected meaning into the editorial pass. Compare the final text with the original translation and any available source evidence. Drop any polish that weakens accuracy or voice. Submit one final correction per affected event.
 - If the selected mode cannot resolve a problem, flag it separately. Do not expand the scope of the edit.

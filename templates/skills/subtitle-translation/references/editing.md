@@ -1,15 +1,14 @@
-# Subtitle editing with Aegisub.MCP
+# Subtitle editing
+
+Follow the [MCP file guide](../../../references/mcp.md) for file operations and recovery.
 
 ## Establish the baseline
 
-1. Check the tools available in the current session. Work directly on subtitle files. Do not create intermediate episode JSON files.
-2. Identify the master, source tracks, and working subtitle. For a new translation of a protected master, make a complete copy at an unused destination. Preserve the original format and all sections. Importing only events can lose styles and other data.
-3. For an existing translation, identify the last verified revision and the remaining scope. Keep the original sources available for comparison.
-4. Read `list_events` in pages. Record the IDs in scope before editing. Use `contexts` entries with `name` and `path` for supporting tracks. For uncertain matches, use `get_event` with `diagnose_context: true`. Use `include_raw: true` to inspect formatting.
-5. Determine the role of each event from its content and context. Style names alone cannot distinguish dialogue, signs, and songs. A drawing can share a timestamp with a sign.
-6. Before editing, call `prepare_subtitle` on the working file. Use its `editable_path`, `backup_path`, and revision. If the revision differs from the one you inspected, reassess the selection. Never edit a snapshot in `.autosave`.
-
-If the MCP is unavailable, keep the files intact. Complete any requested text-only work that the available evidence supports. Identify pending file edits.
+1. Identify the master, working subtitle, and last verified selection. Keep all protected sources intact.
+2. For a translation from a protected master, use a complete working copy. Importing events can lose styles and sections.
+3. Record the selected IDs before editing. Use [track comparison](../../../references/context.md) for supporting sources.
+4. Identify each event's role from the scene and content. A drawing can share a timestamp with a sign.
+5. For authorized edits, prepare the working file and verify its revision against the inspected selection.
 
 ## Preserve the subtitle structure
 
@@ -21,11 +20,9 @@ If the MCP is unavailable, keep the files intact. Complete any requested text-on
 
 ## Write translation batches
 
-1. Read the entire exchange before you translate individual events. Use small batches that keep related lines together. Save each completed batch.
-2. For `replace_text_batch`, supply `path`, `expected_revision`, and `edits`. Each edit contains one unique `id` and its translated `visible_text`. For a single event, use `replace_text`.
-3. Do not use raw ASS updates to bypass a rejected text edit. If validation fails, correct the affected edits and retry the batch. Keep unsafe cases separate.
-4. After each write, use the returned revision. If another writer changes the file, read the new revision and reconcile the differences before retrying. After a server restart, prepare the working file again.
-5. Track completed IDs against the initial selection. Do not page through a changing text search to determine what remains.
+1. Read the entire exchange. Keep related lines together in small batches.
+2. Use `replace_text_batch` for multiple events or `replace_text` for one. Keep unsafe cases separate.
+3. Track completed IDs against the initial selection. Avoid paging through a changing text search.
 
 ### Repeated text
 

@@ -1,12 +1,14 @@
 # File integrity and coverage
 
+Use the shared [MCP file guide](../../../references/mcp.md) for the common audit and recovery workflow. This reference covers QC comparison choices.
+
 ## Identify the correct candidate
 
 Match the file or track to the episode, edition, language, and intended audience. Distinguish full subtitles, signs-only tracks, alternate versions, and optional notes. A signs-only track can legitimately omit dialogue.
 
 Use `list_events` to obtain the revision and event inventory. Page through the complete selection. Keep one revision across pages. Account for all tracks and event types within scope. Do not use only search results as the inventory.
 
-Use `get_event` with `include_raw: true` for suspicious events. In MCP 0.9, `raw_text` contains only the ASS `Text` field. Check the local file in read-only mode for missing details. Read the declared `Format:` order. Count `Dialogue:` records for event IDs and keep comments separate.
+Use `get_event` with `include_raw: true` for suspicious events. `raw_text` contains only the ASS `Text` field. Read the declared `Format:` order when you inspect the local file. Count `Dialogue:` records for event IDs and keep comments separate.
 
 Check both file order and playback order. A project can group dialogue, songs, and signs in separate blocks. Use time windows to find simultaneous events across blocks. Do not flag a time jump between groups as a synchronization error.
 

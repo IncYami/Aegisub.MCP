@@ -17,6 +17,8 @@ Evaluate the actual delivery candidate. Accept subtitles from any team. No previ
 - **Audit** is the default. Report findings without changing files. Do not prepare a subtitle for editing, copy fonts, create caches, or save previews. Write a report file only when requested.
 - **Fix** applies when the request authorizes corrections. Correct only confirmed defects within scope. Follow [Corrections and verification](references/corrections.md) before writing. Audit the resulting revision again.
 
+Before file work, read [MCP file operations](../../references/mcp.md). Read [cross-track context](../../references/context.md) when comparing aligned tracks.
+
 For a focused request, check only the requested files, events, intervals, or properties. Inspect nearby events for context. Keep changes inside the selection. For an excerpt, work directly from the supplied material.
 
 For a release check, cover the complete candidate and its required deliverables. Follow the project's delivery requirements. Do not require optional tracks or a separate font directory unless the delivery calls for them.

@@ -36,9 +36,13 @@ Follow the requested scope. Each skill can run independently on suitable materia
 
 A request for one task does not start the full workflow. For an editorial review of an excerpt, use the supplied translation alone.
 
+Before the first subtitle file operation, read [Work with Aegisub.MCP](.agents/references/mcp.md).
+When you use supporting tracks, read [Compare subtitle tracks](.agents/references/context.md) before interpreting matches.
+For an excerpt, use the supplied material directly.
+
 ## Resolve language and evidence
 
-1. Identify the episode, cut, selection, and requested output. For an excerpt, use the supplied material directly.
+1. Identify the episode, cut, selection, and requested output.
 2. If the request specifies a target language, use it instead of the project default.
 3. Before writing or assessing language, read the matching `.agents/languages/<language-tag>.md` in full. Keep outputs for different languages separate.
 4. If a profile is missing, follow the selected skill's fallback rules. Never silently substitute another locale.
@@ -53,6 +57,7 @@ For the first production update, use the [Journal template](.agents/references/j
 For example, use `Example.01.{{target_language}}.Journal.md`. Never edit the shared template to record an episode.
 
 - Update the relevant sections after each completed batch. Keep decisions, candidates, issues, and significant changes together.
+- For viewer notes, distinguish the evidence events, reveal point, and display interval.
 - Track the reviewed scope and approval state separately from optional SRT delivery. Accept external work without a prior Journal.
 - For read-only tasks, previews, or text-only requests, leave the Journal intact. Do not create one.
 

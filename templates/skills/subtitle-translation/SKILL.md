@@ -27,7 +27,8 @@ For multiple target languages, use a separate profile and output for each target
 
 Read [Sources and terminology](references/sources.md) to identify which evidence governs each content type. Follow the project's source policy and approved decisions. Never require a specific subtitle provider or source language.
 
-- For file work, follow [Subtitle editing](references/editing.md) before the first write. Keep the source intact unless the user designates it as the working file.
+- Before file work, read [MCP file operations](../../references/mcp.md). For supporting tracks, also read [cross-track context](../../references/context.md).
+- Follow [Subtitle editing](references/editing.md) before the first write. Keep the source intact unless the user designates it as the working file.
 - For a supplied excerpt or a text-only request, return the translation in the requested format. Preserve any IDs, timestamps, speaker labels, numbered markers, and line breaks, including `\N`. Keep emphasis on the corresponding words. Do not create a subtitle file or require a server.
 - For selections, use adjacent events as context only. For unfinished work, identify confirmed gaps before editing. Leave completed translations intact.
 - Apply [Dialogue, signs, and songs](references/translation.md) to the requested content. Translate complete thoughts across the existing cuts. Keep each speaker, fact, and reveal in its intended interval.

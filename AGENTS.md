@@ -38,6 +38,8 @@ Write each target-language editorial profile in its own language. Preserve the o
 - Keep each skill independent of individual shows, target languages, and prior workflow stages. State the inputs the task actually requires.
 - Keep `SKILL.md` concise. Describe when to use the skill in its front matter.
 - Put detailed procedures in `references/`. Link them with relative paths. Load only the references that apply to the task.
+- Keep common file operations in `templates/references/mcp.md` and track comparison in `templates/references/context.md`.
+- Link both guides from all six skills and the project template. Read each guide only when its procedure applies.
 - Keep the Project Knowledge guide in `templates/references/knowledge.md`. Link it from each skill.
 - Keep the OKF 0.3 index and three concept templates in `templates/knowledge/`. Use the canonical language tag in the directory path and file contents.
 - Store the shared Journal guide and blank template in `templates/references/`. Link the guide from all six skills.

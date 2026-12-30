@@ -1,14 +1,18 @@
 # ASS file workflow with Aegisub.MCP
 
+Use the shared [MCP file guide](../../../references/mcp.md) for registration, revision checks, audits, and recovery. Use this reference for typesetting-specific operations.
+
 ## Inspect before editing
 
 1. Check the current server tools and the file format. ASS supports the effects in this skill. Never insert ASS overrides into SRT or WebVTT cues.
 2. Use `list_events` with `start_ms`, `end_ms`, and `include_raw: true`. Read all pages for the interval. Then use `style`, `layer`, or `kind` filters to isolate components. Include drawings in the inspection.
 3. Use `get_event` with `include_raw: true` for each affected ID. Check `raw_text`, `editable`, and `read_only_reason`. The raw value contains only the ASS `Text` field.
-4. Use `list_text_groups` to locate recurring labels. Identical wording does not imply identical geometry. Inspect each occurrence. Do not apply a text group to change formatting.
-5. Record the working revision, event IDs, intervals, dependencies, and intended field changes. If the server is unavailable, inspect readable material and return a proposed patch. Do not rewrite the ASS outside the server.
+4. Use `list_text_groups` to find repeated wording. Inspect the time, layer, style, and geometry of each member.
+   If internal tags prevent group replacement, inspect each editable member separately. Preserve each layer's formatting.
+5. Record the revision, IDs, intervals, dependencies, and intended field changes.
 
-In version 0.9, the event view omits `Layer`, `Name`, margins, and `Effect`. A layer filter can confirm a known value. To identify unknown values, inspect the local ASS without writing. Read each `Format:` declaration, style definition, and script dimension as needed. Match IDs to `Dialogue:` records in file order, starting at 1. Do not count comments.
+Use the `layer` filter to check a known ASS layer. For unknown values, read the local ASS without writing.
+Follow each `Format:` declaration. Check `Layer`, `Name`, margins, and `Effect` on the corresponding `Dialogue:` record.
 
 For an inspection or proposal, stop before registration. Return the observed facts and any unverified assumptions.
 

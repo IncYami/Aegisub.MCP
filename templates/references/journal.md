@@ -43,7 +43,16 @@ Examples include wordplay, character voice, a meaningful adaptation, and an exce
 ### Viewer notes
 
 Assign an `N` ID to each distinct explanation. Record its origin, evidence, mechanism, remaining loss, and point to explain.
-Keep essential meaning in the subtitle. Use these states.
+Keep essential meaning in the subtitle. Use [Compare subtitle tracks](context.md) when evidence spans tracks.
+
+- Identify the source track, cut, revision, evidence events, and evidence time range when available.
+- Record the reveal point when the viewer first has enough information to understand the explanation.
+- Record the display interval when you time the note. Start at or after the reveal point.
+  An explanation can use earlier evidence and stay visible across later events.
+- If a locator changes, verify the wording and timing again. Reopen semantic review if the premise changes.
+  Keep unknown values pending. Do not invent a display interval to confirm a candidate.
+
+Use these states.
 
 | State | Meaning |
 | --- | --- |

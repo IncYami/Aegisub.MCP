@@ -23,7 +23,7 @@ If you find an unintended change, stop further writes. Identify the last verifie
 
 ## Verify the render
 
-Aegisub.MCP 0.9 does not provide a frame preview. Use a matching player, Aegisub, an available libass renderer, or supplied renders. If a request prohibits all writes, avoid preview files and caches. A source image alone cannot verify an edited subtitle.
+Aegisub.MCP does not provide a frame preview. Use a matching player, Aegisub, an available libass renderer, or supplied renders. If a request prohibits all writes, avoid preview files and caches. A source image alone cannot verify an edited subtitle.
 
 1. Match the video cut, timestamp offset, subtitle revision, display geometry, and fonts. Disable duplicate subtitle tracks. Check for missing glyphs and font substitution.
 2. Compare the clean image with the full composition at the same timestamp. Include simultaneous subtitles, masks, and effects. Inspect at normal playback size and at full resolution.

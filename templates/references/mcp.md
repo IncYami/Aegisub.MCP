@@ -1,0 +1,72 @@
+# Work with Aegisub.MCP
+
+Use this guide before the first file operation. Follow the selected skill for task-specific checks.
+For a supplied excerpt, work directly from the text.
+
+## Select the operation
+
+1. Check the tools and parameter schemas in the current session. Use only available operations.
+2. Identify the protected sources, master subtitle, working subtitle, cut, and requested scope.
+3. For a preview, proposal, or read-only audit, use only operations that leave files intact.
+   Skip registration, font collection, and timing analysis that creates a video cache.
+4. If a tool is missing, inspect available evidence without editing. Report the missing capability and continue independent checks.
+
+For project setup, preview `initialize_project` with `dry_run: true` and the absolute project directory.
+Check the target language and preserved paths. Install only when requested. Existing files retain their contents.
+For terminology and recurring decisions, follow [Project Knowledge](knowledge.md).
+
+## Read the selection
+
+- Call `list_events` with `path`. Use `offset` and `limit` (maximum 200) until you cover `matched_events`.
+  Advance by the number of returned events. If the revision changes, restart the affected selection.
+- Use `start_ms` and `end_ms` for events that overlap a time range. The end is exclusive.
+  Use `style`, ASS `layer`, or `kind` (`text` or `drawing`) to narrow the result.
+  Inspect all components before you isolate a visual layer.
+- Search visible text with `query`. For a regular expression, also set `query_regex: true`.
+- Call `get_event` with a one-based `id`. For ASS, count only `Dialogue:` records in file order.
+  Use `include_raw: true` for the original text field. Read missing header, style, or event fields from the file without writing.
+- For supporting tracks, follow [Compare subtitle tracks](context.md) before you interpret matches.
+- For an incremental check, supply both `changed_since_path` and `changed_since_revision` to `list_events`.
+  Use a saved baseline with reliable positional correspondence. Inspect adjacent events separately.
+  After structural changes, use a full ASS audit and verify the ID map.
+
+## Prepare an authorized edit
+
+1. If the source must stay intact, make a complete working copy at an unused path.
+2. For an existing working subtitle, call `prepare_subtitle` with `source_path` once per server session.
+   Edit `editable_path` in place. Keep `backup_path` and the initial revision. Never edit files inside `.autosave`.
+3. For a new empty ASS, use `create_ass` with an unused `destination_path`. Use the returned `working_path` and revision.
+   For a new viewer track, follow the Notes skill for direct SRT delivery.
+4. Compare the current revision with the inspected revision. If they differ, reread the affected material.
+   Supply the current `expected_revision` for each edit. After a restart, register the existing working file again.
+
+## Choose the smallest applicable edit
+
+| Task | Operation |
+|---|---|
+| Replace one unique span inside one event | Use `replace_segment` with `id`, `old_text`, and `new_text`. Never cross an ASS override block. |
+| Replace visible text | Use `replace_text` with `id` and `visible_text`. For an atomic batch, send unique IDs in `replace_text_batch.edits`. |
+| Check repeated wording | Use `list_text_groups`. Inspect all members across styles, speakers, and scenes. |
+| Apply one translation to a complete group | Use `replace_text_group` only when every member is in scope and needs identical wording. Require `automatic_apply: true`. Refresh groups after edits. |
+| Change ASS fields or tags | Use `update_ass_events` with selected fields. Supply the complete text field for `raw_text`. |
+| Change ASS timing | Review `analyze_timing` proposals. Send only approved patches to `apply_timing`. |
+| Change ASS structure | Use `create_ass_events`, `insert_events_from_source`, `move_ass_event`, or `delete_ass_events` only within the authorized task. Refresh IDs immediately. |
+
+Keep each numbered marker once and in order. Preserve styled spans, escapes, and unrelated fields.
+Respect read-only results. Never use a raw edit to bypass a rejected text edit.
+Separate calls can succeed independently. If a call fails, check the current file before you retry.
+
+## Verify or recover
+
+1. Save the returned revision and the path of the displaced version. Reread the affected passages.
+2. For ASS, call `audit_subtitle` with `baseline_path`, `edited_path`, `expected_baseline_revision`, and `expected_edited_revision`.
+   Compare each batch with its immediate predecessor. Compare the final result with the initial baseline.
+3. Restrict `policy.allowed_fields` and `policy.allowed_event_ids` to the approved changes.
+   An empty field list permits no field changes. An empty ID list permits all IDs.
+   Read every page. Check violations, tags, order, additions, removals, and changes outside dialogue.
+4. For SRT or WebVTT, compare cue text, order, timing, and formatting directly.
+5. For authorized production work, update the [episode Journal](journal.md) with verified results and unresolved issues.
+
+For an authorized full ASS rollback, verify the file and its own sibling snapshot before calling `restore_ass_version`.
+Supply `path`, `version_path`, and the current `expected_revision`. The operation replaces the entire file.
+If unrelated edits must remain, correct only the affected fields. Verify the result and refresh dependent locators.

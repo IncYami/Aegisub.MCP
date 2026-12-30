@@ -1,5 +1,7 @@
 # Approvals and evidence
 
+Use the shared [cross-track context guide](../../../references/context.md) for track alignment and diagnostics. This reference covers approved-note evidence.
+
 Use the [Journal guide](../../../references/journal.md) to interpret localized states and review coverage.
 
 ## Establish the review boundary
@@ -16,7 +18,9 @@ Do not use proposed, pending, or rejected entries as a candidate list. Do not se
 | Confirmed entry with insufficient evidence | Identify the missing evidence and defer that entry. Continue independent checks. |
 | Structural check of an existing SRT without review records | Check the file format. Report that approval and narrative timing remain unverified. |
 
-For each entry, identify the relevant event IDs or another precise locator, the supporting evidence, the residual loss, and the point to explain. Follow any stricter project requirements for IDs and headings.
+Distinguish supporting evidence, the reveal point, and the note display interval.
+Verify wordplay, source readings, and sign text independently of IDs and timestamps.
+Follow project requirements for IDs and headings.
 
 ## Read only the relevant passage
 

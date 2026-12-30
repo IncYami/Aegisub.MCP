@@ -4,7 +4,7 @@
 
 Inspect the full time window before filtering by style or layer. Map each component to its function. A single sign can use a background mask, shadow, outline, fill, and highlight in separate events.
 
-- Lower `Layer` values render behind higher values. Preserve the order of components on the same layer. Do not rely on automatic collision handling across layers.
+- Lower `Layer` values render behind higher values. Check the layer and event order of every component. Preserve the order of components on the same layer. Do not rely on automatic collision handling across layers.
 - Check the start and end of every component. Look for a flash when one component appears early or disappears late.
 - If you move a sign, check all dependent positions, motion endpoints, rotation origins, and clips. Never move only the fill when the shadow also needs to move.
 - If a required component is protected or outside the selection, preserve the composition. Describe the dependency before proposing a partial change.

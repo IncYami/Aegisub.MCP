@@ -202,6 +202,12 @@ The glossary checker uses the six template columns. It checks required values, d
 Use slash-separated nested scopes. Review warnings about different senses and overlapping scopes manually.
 These checks do not certify translation accuracy, compute trust tiers, or execute attested computations.
 
+## Shared subtitle procedures
+
+`initialize_project` installs [MCP operations](templates/references/mcp.md) and [track comparison](templates/references/context.md) under `.agents/references/`.
+Read the first guide before subtitle file operations. Use the second guide for supporting tracks and ambiguous time matches.
+For existing projects, review preserved files and merge applicable changes into the local skills and project instructions.
+
 ## Episode Journal
 
 `initialize_project` installs the [Journal guide](templates/references/journal.md) and [blank template](templates/references/journal-template.md) under `.agents/references/`.
@@ -219,7 +225,8 @@ Retain existing records and carry forward relevant decisions without duplicating
 
 ## Subtitle skills
 
-For manual installation, copy each required directory from `templates/skills/` to `.agents/skills/`. Include its `references/` and `agents/` directories.
+For manual installation, copy `templates/references/` to `.agents/references/`.
+Copy each required directory from `templates/skills/` to `.agents/skills/`. Include its `references/` and `agents/` directories.
 
 - [Subtitle preparation](templates/skills/subtitle-technical/SKILL.md) covers ASS properties, styles, event order, timing, and fonts.
 - [Subtitle translation](templates/skills/subtitle-translation/SKILL.md) translates selected events, excerpts, or complete episodes. It reads the editorial profile for the requested target language. It does not require the preparation skill.

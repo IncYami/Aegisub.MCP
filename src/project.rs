@@ -212,7 +212,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preview_and_install_match_skills_profile_and_shared_journal_references() {
+    fn preview_and_install_match_skills_profile_and_shared_references() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("Série nova").join("Season 1");
         let preview = initialize(&root, "pt-br", true).unwrap();
@@ -241,7 +241,7 @@ mod tests {
             assert!(instructions.contains(&format!("(.agents/skills/subtitle-{name}/SKILL.md)")));
             let skill = skills.join(format!("subtitle-{name}"));
             let text = fs::read_to_string(skill.join("SKILL.md")).unwrap();
-            for guide in ["journal", "knowledge"] {
+            for guide in ["context", "journal", "knowledge", "mcp"] {
                 assert!(text.contains(&format!("(../../references/{guide}.md)")));
             }
             assert!(skill.join("agents/openai.yaml").is_file());
@@ -256,11 +256,13 @@ mod tests {
         }
         assert_eq!(fs::read_dir(agents.join("languages")).unwrap().count(), 1);
         let references = agents.join("references");
-        assert_eq!(fs::read_dir(&references).unwrap().count(), 3);
+        assert_eq!(fs::read_dir(&references).unwrap().count(), 5);
         for name in [
             "references/journal.md",
             "references/journal-template.md",
             "references/knowledge.md",
+            "references/mcp.md",
+            "references/context.md",
         ] {
             assert!(result.created.iter().any(|path| path == name));
             assert!(agents.join(name).is_file());
@@ -308,7 +310,9 @@ mod tests {
         let custom = [
             "knowledge/pt-BR/glossary.md",
             "languages/pt-BR.md",
+            "references/context.md",
             "references/journal.md",
+            "references/mcp.md",
             "skills/subtitle-review/SKILL.md",
         ];
         let missing = "skills/subtitle-notes/references/timing.md";
@@ -340,12 +344,17 @@ mod tests {
     }
 
     #[test]
-    fn upgrade_adds_journal_guidance_without_touching_episode_records() {
+    fn upgrade_adds_shared_guides_without_touching_episode_records() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path();
         initialize(root, "pt-BR", false).unwrap();
         let agents = root.join(".agents");
-        let missing = ["references/journal-template.md", "references/journal.md"];
+        let missing = [
+            "references/context.md",
+            "references/journal-template.md",
+            "references/journal.md",
+            "references/mcp.md",
+        ];
         for name in missing {
             fs::remove_file(agents.join(name)).unwrap();
         }

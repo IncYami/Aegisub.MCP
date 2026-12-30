@@ -1,5 +1,7 @@
 # Event organization
 
+Use the shared [MCP file guide](../../../references/mcp.md) for file reads, writes, audits, and recovery. This reference covers event organization choices.
+
 ## Classify events
 
 Use one `[Events]` section. Keep groups logical. Do not insert section labels or empty dialogue events.
@@ -25,6 +27,14 @@ Keep related effects together, including events without visible text. Preserve a
 5. Check the event count and compare all complete event lines, including duplicate counts. Verify the old and new IDs and their links to comments. If sorting could change the composition, keep the block in place and report the exception.
 
 Use separate batches for style migration and sorting.
+
+## Add or remove events safely
+
+- For requested new events, use `create_ass_events` on a registered working ASS. Check timing, text, style, and layer.
+- For an authorized import, check the source IDs and requested order.
+  `insert_events_from_source` copies timing and text into new `Default` events. It omits source style definitions.
+- Before an authorized removal with `delete_ass_events`, check comments, effects, notes, and other dependencies.
+  Refresh the revision and event IDs. Verify each affected locator.
 
 ## Clean up
 

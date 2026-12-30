@@ -20,7 +20,7 @@ Flag conflicts in the Journal during production. Leave permanent entries unchang
 - **Create** — Build a composition from approved wording, a reference, and a time interval. Add events only when the task and project permit them.
 - **Repair** — Correct a specific defect such as clipping, drift, an incorrect font, or a collision. Keep unrelated elements intact.
 
-For an ASS excerpt, return the requested tags or revised events directly. For a file, use the [MCP workflow](references/files.md). If the user requests only a proposal, do not apply it.
+Before file work, read [MCP file operations](../../references/mcp.md), then use the [typesetting workflow](references/files.md). Read [cross-track context](../../references/context.md) when aligning subtitle tracks. For an ASS excerpt, return the requested tags or revised events directly. If the user requests only a proposal, do not apply it.
 
 ## Establish the evidence
 

@@ -13,7 +13,7 @@ Use approved terminology, names, character conventions, and the project's source
 ## Identify missing or unintended text
 
 1. Read the complete requested sequence, including boundaries between batches. Check dialogue, narration, signs, titles, credits, and lyrics according to the track's purpose.
-2. Use `list_events` with `query` or `query_regex` to find suspicious visible text. Inspect raw fields separately when necessary. Look for provisional wording, production comments, replacement characters, malformed escapes, or numbered markers visible to the audience.
+2. Use `list_events` with `query` and `query_regex: false` for a case-insensitive substring. Set `query_regex: true` only for a regular expression. Inspect raw fields separately when necessary. Look for provisional wording, production comments, replacement characters, malformed escapes, or numbered markers visible to the audience.
 3. Distinguish the placeholders that MCP displays for internal tags from literal characters in the file. Inspect `raw_text` and the rendered output where necessary.
 4. Compare possible untranslated text with its source and approved exceptions. Check names, code-switching, intentional foreign text, retained song tracks, and labels before reporting an omission.
 5. Use `list_text_groups` to locate repeated text. A repeated cue can be a refrain, a deliberate echo, or part of a layered sign. Check the scene before treating it as a duplicate.

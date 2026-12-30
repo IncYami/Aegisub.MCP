@@ -22,6 +22,8 @@ Follow the project's rules for the master subtitle, event order, timing, and del
 - **Single task** — Change only the requested properties. For example, a timing request leaves styles and text intact.
 - **Final checks** — Verify settings, style usage, and changes. Record unresolved display issues. Collect fonts only when delivery includes them. Do not repeat setup.
 
+Before file work, read [MCP file operations](../../references/mcp.md). Read [cross-track context](../../references/context.md) only when the task compares tracks.
+
 Read only the references that apply to the request.
 
 | Task | Reference |

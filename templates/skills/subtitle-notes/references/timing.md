@@ -4,7 +4,7 @@
 
 Read the relevant events in playback order. The first ID in an approval can identify the setup rather than the reveal.
 
-1. Identify the fact, image, word, or correction that makes the explanation safe.
+1. Identify the first verified fact, image, word, or correction that makes the explanation safe. Evidence can support the explanation without establishing that the audience has seen the reveal yet.
 2. Start at the first point when the audience has that information. If the reveal occurs during a long event, use the verified reveal time or a later safe boundary.
 3. If the evidence cannot establish a safe point, defer the cue. Never move the start earlier to gain reading time.
 4. End at the last useful boundary in the exchange. Extend through following events when the explanation remains relevant and needs more time.

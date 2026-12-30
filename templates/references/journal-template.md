@@ -28,7 +28,11 @@ Choice and reason
 
 <!-- N001 — Topic
 State: Proposed
-Origin, track, events, time range, revision
+Origin, source track, and cut
+Source revision
+Evidence events and time range
+Reveal point in the reviewed subtitle
+Display interval in the optional SRT
 Evidence and mechanism
 Remaining loss and point to explain
 Review decision or missing evidence

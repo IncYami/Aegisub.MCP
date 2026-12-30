@@ -12,7 +12,7 @@ Verify that the destination is distinct from every protected input, including th
 - **New track** — Write the approved cues directly as a plain UTF-8 SRT. Use an unused path. Do not create an ASS or an intermediate data file.
 - **Existing track** — Read the full notes SRT before changing it. Match existing notes by meaning, passage, and interval. Cue numbers can change. Preserve valid notes outside the requested scope. Leave an identical file untouched.
 
-Aegisub.MCP 0.9 can read SRT and replace text in existing plain cues. It cannot create an SRT file, insert SRT cues, or change their timing. Use direct SRT output for those operations. Never route notes through ASS creation, timing patches, or `audit_subtitle`.
+Write new notes tracks and structural SRT cue changes directly as SRT. Use the shared MCP guide for supported text edits to an existing plain cue. Never route notes through ASS creation, timing patches, or `audit_subtitle`.
 
 For a text-only correction to an existing plain SRT, use the following workflow when the server supports edits.
 

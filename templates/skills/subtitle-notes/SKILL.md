@@ -16,6 +16,8 @@ Create a separate, optional track for viewers who want context that the translat
 
 Accept a completed review from any team. No specific skill, subtitle provider, or source language is required. Never edit the main subtitle, source tracks, glossary, or review decisions.
 
+Before file work, read [MCP file operations](../../references/mcp.md). Read [cross-track context](../../references/context.md) when an approved entry cites another track.
+
 Read confirmed entries in the [episode Journal](../../references/journal.md) or use an equivalent approved list.
 After verified SRT delivery, record the covered scope, source revision, and delivered candidate IDs in Production status.
 Keep approval states intact. For checks and previews, leave all files intact.
