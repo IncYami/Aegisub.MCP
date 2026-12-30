@@ -566,6 +566,38 @@ impl SubtitleServer {
     }
 
     #[tool(
+        description = "Render original video, transparent ASS subtitles, or a composite with FFmpeg. Supply expected_revision with ass_path. Request include_images only for visual checks. This tool leaves inputs intact."
+    )]
+    fn render_frames(&self, Parameters(args): Parameters<subtitle::FrameArgs>) -> CallToolResult {
+        use base64::Engine;
+        match subtitle::render_frames(args) {
+            Ok(frames) => {
+                let mut output = CallToolResult::structured(
+                    serde_json::to_value(&frames).expect("serializable frames"),
+                );
+                for png in frames.images {
+                    output.content.push(rmcp::model::ContentBlock::image(
+                        base64::engine::general_purpose::STANDARD.encode(png),
+                        "image/png",
+                    ));
+                }
+                output
+            }
+            Err(e) => tool_error(e.to_string()),
+        }
+    }
+
+    #[tool(
+        description = "Measure one ASS sign in a target rectangle in PlayRes units. Default inspect returns geometry. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
+    )]
+    fn analyze_typesetting(
+        &self,
+        Parameters(args): Parameters<subtitle::TypesettingArgs>,
+    ) -> CallToolResult {
+        tool_result(subtitle::analyze_typesetting(args))
+    }
+
+    #[tool(
         description = "Read Script Info, V4+ style definitions, style references and the current revision without registration or file changes."
     )]
     fn inspect_ass(&self, Parameters(args): Parameters<InspectAssArgs>) -> CallToolResult {

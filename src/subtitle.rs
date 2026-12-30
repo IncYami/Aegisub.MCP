@@ -16,7 +16,12 @@ mod font_collect;
 mod global;
 mod group;
 pub use global::{StyleChange, inspect_ass, update_ass};
+mod frames;
 mod query;
+mod render;
+mod typeset;
+pub use frames::{FrameArgs, render_frames};
+pub use typeset::{TypesettingArgs, analyze_typesetting};
 mod timed_text;
 mod timing;
 

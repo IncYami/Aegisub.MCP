@@ -1,0 +1,458 @@
+use super::{Document, Result, error};
+use rmcp::schemars;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, schemars::JsonSchema, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TypesettingMode {
+    #[default]
+    Inspect,
+    Adapt,
+    Create,
+}
+
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
+pub struct TargetRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TypesettingArgs {
+    pub ass_path: String,
+    pub expected_revision: String,
+    pub event_id: usize,
+    pub target: TargetRect,
+    /// For create only, allow a narrower width if no font size fits. Use 90 to 100 percent.
+    pub min_scale_x: Option<u32>,
+    pub min_font_size: Option<u32>,
+    pub max_font_size: Option<u32>,
+    #[serde(default)]
+    pub mode: TypesettingMode,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PixelRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TypesettingProposal {
+    pub raw_text: String,
+    pub id: usize,
+    pub font_size: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale_x: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TypesettingResult {
+    pub revision: String,
+    pub event_id: usize,
+    pub mode: TypesettingMode,
+    pub target: TargetRect,
+    pub bounds: Option<PixelRect>,
+    pub fits: bool,
+    pub sample_ms: u64,
+    pub clipping_risk: bool,
+    pub overlaps: Vec<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<TypesettingProposal>,
+    pub warnings: Vec<String>,
+}
+
+fn alpha_bounds(image: &image::RgbaImage) -> Option<PixelRect> {
+    let (mut left, mut top, mut right, mut bottom) = (image.width(), image.height(), 0, 0);
+    let mut found = false;
+    for (x, y, pixel) in image.enumerate_pixels() {
+        if pixel.0[3] != 0 {
+            found = true;
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x);
+            bottom = bottom.max(y);
+        }
+    }
+    found.then(|| PixelRect {
+        x: left,
+        y: top,
+        width: right - left + 1,
+        height: bottom - top + 1,
+    })
+}
+
+fn within(b: &PixelRect, t: &TargetRect) -> bool {
+    b.x >= t.x && b.y >= t.y && b.x + b.width <= t.x + t.width && b.y + b.height <= t.y + t.height
+}
+fn edge(b: &PixelRect, (w, h): (u32, u32)) -> bool {
+    b.x == 0 || b.y == 0 || b.x + b.width == w || b.y + b.height == h
+}
+fn isolated(doc: &Document, lines: &[super::ass_lines::AssLine], id: usize, raw: &str) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    for line in lines {
+        out.push_str(&doc.content[at..line.full_range.start]);
+        if line.id == id {
+            out.push_str(&doc.content[line.line_range.start..doc.events[id - 1].text_range.start]);
+            out.push_str(raw);
+            out.push('\n');
+        }
+        at = line.full_range.end;
+    }
+    out.push_str(&doc.content[at..]);
+    out
+}
+
+fn candidate(
+    raw: &str,
+    target: &TargetRect,
+    mode: TypesettingMode,
+) -> Result<(String, &'static str, String, Option<u32>)> {
+    if raw.trim().is_empty() || raw.contains("\\N") || raw.contains("\\n") {
+        return Err(error("Use one nonempty line of approved text"));
+    }
+    if matches!(mode, TypesettingMode::Create) {
+        if raw.contains(['{', '}']) {
+            return Err(error(
+                "Create requires plain text. Preserve existing compositions",
+            ));
+        }
+        let (x, y) = (target.x + target.width / 2, target.y + target.height / 2);
+        return Ok((
+            format!("{{\\an5\\pos({x},{y})\\q2"),
+            "\\fs",
+            format!("}}{raw}"),
+            None,
+        ));
+    }
+    let (tags, text) = raw
+        .strip_prefix('{')
+        .and_then(|s| s.split_once('}'))
+        .ok_or_else(|| error("Adapt requires a positioned sign"))?;
+    let supported=regex::Regex::new(r"^(?:\\(?:an[1-9]|pos\(\s*\d+(?:\.\d+)?\s*,\s*\d+(?:\.\d+)?\s*\)|q[0-3]|fs\d+(?:\.\d+)?|(?:bord|shad|blur)\d+(?:\.\d+)?|fn[^\\{}]+|[1-4]?c&H[0-9A-Fa-f]+&))+$").unwrap();
+    if text.contains(['{', '}'])
+        || text.trim().is_empty()
+        || !supported.is_match(tags)
+        || tags.matches("\\pos(").count() != 1
+        || tags.matches("\\fs").count() > 1
+    {
+        return Err(error(
+            "Only simple static positioned signs support adaptation",
+        ));
+    }
+    let fs = regex::Regex::new(r"\\fs(\d+(?:\.\d+)?)").unwrap();
+    if let Some(c) = fs.captures(tags) {
+        let size = c.get(1).unwrap();
+        let original = size
+            .as_str()
+            .parse::<f64>()
+            .map_err(|_| error("Invalid font size"))?;
+        return Ok((
+            format!("{{{}", &tags[..size.start()]),
+            "",
+            format!("{}}}{text}", &tags[size.end()..]),
+            Some(original.floor() as u32),
+        ));
+    }
+    Ok((format!("{{{tags}"), "\\fs", format!("}}{text}"), None))
+}
+
+pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
+    let path = Path::new(&args.ass_path);
+    if !path
+        .extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case("ass"))
+    {
+        return Err(error("Expected an .ass file"));
+    }
+    let doc = Document::open(path)?;
+    if doc.revision != args.expected_revision {
+        return Err(error("Supply the current expected_revision"));
+    }
+    if let Some(scale) = args.min_scale_x
+        && (!(90..=100).contains(&scale) || !matches!(args.mode, TypesettingMode::Create))
+    {
+        return Err(error("Only create accepts min_scale_x from 90 to 100"));
+    }
+    let size = super::frames::play_res(&doc.content)?;
+    let t = &args.target;
+    if t.width == 0
+        || t.height == 0
+        || t.x.saturating_add(t.width) > size.0
+        || t.y.saturating_add(t.height) > size.1
+    {
+        return Err(error("Target must fit inside PlayRes"));
+    }
+    let lines = super::ass_lines::dialogue_lines(&doc.content)?;
+    if lines.len() != doc.events.len() {
+        return Err(error("Inconsistent ASS event layout"));
+    }
+    let event = doc
+        .events
+        .iter()
+        .find(|e| e.id == args.event_id)
+        .ok_or_else(|| error("Unknown event ID"))?;
+    let start = super::frames::ms(&event.start)?;
+    let end = super::frames::ms(&event.end)?;
+    if start >= end {
+        return Err(error("Expected a positive event duration"));
+    }
+    let sample_ms = start + (end - start) / 2;
+    let draw = |id, raw: &str, time| {
+        super::render::render(
+            None,
+            Some(&isolated(&doc, &lines, id, raw)),
+            time,
+            0,
+            size.0,
+            size.1,
+        )
+    };
+    let mut pixels = draw(event.id, &event.raw_text, sample_ms)?;
+    let mut bounds = alpha_bounds(&pixels);
+    let mut warnings = Vec::new();
+    let mut proposal = None;
+    let fits = |b: &PixelRect| within(b, t) && !edge(b, size);
+    if !matches!(args.mode, TypesettingMode::Inspect) {
+        let data = super::global::parse(&doc.content);
+        if !data.malformed.is_empty()
+            || !data.duplicate_styles.is_empty()
+            || lines[event.id - 1]
+                .value("Effect")
+                .is_some_and(|v| !v.is_empty())
+        {
+            return Err(error(
+                "Check ASS formats, duplicate styles and event effects before fitting",
+            ));
+        }
+        let style = data
+            .styles
+            .iter()
+            .find(|s| s.name.eq_ignore_ascii_case(&event.style))
+            .ok_or_else(|| error("Missing event style"))?;
+        let (prefix, tag, suffix, original) = candidate(&event.raw_text, t, args.mode)?;
+        let mut lo = args.min_font_size.unwrap_or((size.1 / 45).max(8));
+        let mut hi = args.max_font_size.unwrap_or((t.height * 2).min(512));
+        if lo == 0 || lo > 1024 || hi > 1024 || args.max_font_size.is_some() && lo > hi {
+            return Err(error("Use font sizes from 1 to 1024 in ascending order"));
+        }
+        let adapt = matches!(args.mode, TypesettingMode::Adapt);
+        if adapt {
+            let prior = original
+                .or_else(|| {
+                    style
+                        .fields
+                        .get("fontsize")?
+                        .parse::<f64>()
+                        .ok()
+                        .map(|n| n.floor() as u32)
+                })
+                .ok_or_else(|| error("Missing original font size"))?;
+            hi = hi.min(prior);
+        }
+        if !adapt || !bounds.as_ref().is_some_and(fits) {
+            let mut best = None;
+            let minimum = lo;
+            let mut try_fit = |font_size: u32, scale_x: Option<u32>| -> Result<bool> {
+                let scale = scale_x.map(|x| format!("\\fscx{x}")).unwrap_or_default();
+                let raw_text = format!("{prefix}{tag}{font_size}{scale}{suffix}");
+                let image = draw(event.id, &raw_text, sample_ms)?;
+                if let Some(b) = alpha_bounds(&image).filter(fits) {
+                    best = Some((
+                        TypesettingProposal {
+                            id: event.id,
+                            raw_text,
+                            font_size,
+                            scale_x,
+                        },
+                        b,
+                        image,
+                    ));
+                    return Ok(true);
+                }
+                Ok(false)
+            };
+            let mut found = false;
+            while lo <= hi {
+                let mid = lo + (hi - lo) / 2;
+                if try_fit(mid, None)? {
+                    found = true;
+                    lo = mid + 1;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            if !found && let Some(mut left) = args.min_scale_x {
+                let mut right = 99;
+                while left <= right {
+                    let mid = left + (right - left) / 2;
+                    if try_fit(minimum, Some(mid))? {
+                        left = mid + 1;
+                    } else {
+                        right = mid - 1;
+                    }
+                }
+            }
+            if let Some((p, b, img)) = best {
+                proposal = Some(p);
+                bounds = Some(b);
+                pixels = img;
+            } else {
+                warnings.push("No safe fit in the requested size range".into());
+            }
+        }
+    }
+
+    let mut overlaps = Vec::new();
+    let mut checked = 0;
+    for other in &doc.events {
+        if other.id == event.id {
+            continue;
+        }
+        let a = super::frames::ms(&other.start)?.max(start);
+        let b = super::frames::ms(&other.end)?.min(end);
+        if a >= b {
+            continue;
+        }
+        if checked >= 12 {
+            warnings.push("Only the first 12 overlapping events were sampled".into());
+            break;
+        }
+        checked += 1;
+        let time = a + (b - a) / 2;
+        let mask = draw(other.id, &other.raw_text, time)?;
+        let selected = if time != sample_ms && proposal.is_none() {
+            Some(draw(event.id, &event.raw_text, time)?)
+        } else {
+            None
+        };
+        if selected
+            .as_ref()
+            .unwrap_or(&pixels)
+            .pixels()
+            .zip(mask.pixels())
+            .any(|(p, q)| p[3] > 0 && q[3] > 0)
+        {
+            overlaps.push(other.id);
+        }
+    }
+    if !overlaps.is_empty() {
+        warnings.push("Check overlapping ink in the full composition".into());
+    }
+    if bounds.is_none() {
+        warnings.push("No visible pixels at this sample".into());
+    }
+    if Document::open(path)?.revision != doc.revision {
+        return Err(error("Revision changed during analysis"));
+    }
+    Ok(TypesettingResult {
+        revision: doc.revision,
+        event_id: event.id,
+        mode: args.mode,
+        target: args.target.clone(),
+        fits: bounds.as_ref().is_some_and(fits),
+        clipping_risk: bounds.as_ref().is_none_or(|b| edge(b, size)),
+        sample_ms,
+        bounds,
+        proposal,
+        overlaps,
+        warnings,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn libass_fits_a_new_sign_without_changing_the_script() {
+        use crate::subtitle::{AssTemplateOptions, create_ass};
+        if !std::process::Command::new("ffmpeg")
+            .arg("-filters")
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(" ass "))
+        {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sign's [1].ass");
+        let path = file.to_str().unwrap();
+        create_ass(
+            path,
+            &AssTemplateOptions {
+                title: "Sign".into(),
+                play_res_x: 320,
+                play_res_y: 180,
+                font_name: "Arial".into(),
+                font_size: Some(24),
+            },
+        )
+        .unwrap();
+        let mut content = std::fs::read_to_string(path).unwrap();
+        content.push_str("Dialogue: 0,0:00:00.20,0:00:00.80,Default,,0,0,0,,Cafe\n");
+        std::fs::write(path, &content).unwrap();
+        let revision = crate::subtitle::ass::hash(content.as_bytes());
+        let args = TypesettingArgs {
+            ass_path: path.into(),
+            expected_revision: revision.clone(),
+            event_id: 1,
+            mode: TypesettingMode::Create,
+            target: TargetRect {
+                x: 40,
+                y: 40,
+                width: 240,
+                height: 80,
+            },
+            min_font_size: Some(24),
+            max_font_size: Some(24),
+            min_scale_x: None,
+        };
+        let report = analyze_typesetting(args).unwrap();
+        assert!(report.fits);
+        assert!(report.proposal.unwrap().raw_text.ends_with("}Cafe"));
+        let frames=crate::subtitle::render_frames(serde_json::from_value(serde_json::json!({
+            "ass_path":path,"expected_revision":revision,"mode":"subtitles","timestamps_ms":[199,200,800],"include_images":true
+        })).unwrap()).unwrap();
+        let visible: Vec<_> = frames
+            .images
+            .iter()
+            .map(|bytes| {
+                alpha_bounds(&image::load_from_memory(bytes).unwrap().to_rgba8()).is_some()
+            })
+            .collect();
+        assert_eq!(visible, [false, true, false]);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), content);
+    }
+
+    #[test]
+    fn alpha_is_measured_inclusively() {
+        let mut img = image::RgbaImage::new(12, 10);
+        assert!(alpha_bounds(&img).is_none());
+        img.put_pixel(2, 3, image::Rgba([0, 0, 0, 255]));
+        img.put_pixel(9, 7, image::Rgba([0, 0, 0, 1]));
+        let b = alpha_bounds(&img).unwrap();
+        assert_eq!((b.x, b.y, b.width, b.height), (2, 3, 8, 5));
+    }
+    #[test]
+    fn create_protects_existing_compositions() {
+        let t = TargetRect {
+            x: 20,
+            y: 30,
+            width: 120,
+            height: 40,
+        };
+        let sign = r"{\pos(30,40)\fs24\bord2}Cafe";
+        assert!(candidate(sign, &t, TypesettingMode::Create).is_err());
+        assert!(candidate(r"{\move(1,2,3,4)}Cafe", &t, TypesettingMode::Adapt).is_err());
+        let (a, b, c, _) = candidate(sign, &t, TypesettingMode::Adapt).unwrap();
+        assert_eq!(format!("{a}{b}18{c}"), sign.replace("24", "18"));
+        let (a, b, c, _) = candidate("Cafe", &t, TypesettingMode::Create).unwrap();
+        assert_eq!(format!("{a}{b}18{c}"), r"{\an5\pos(80,50)\q2\fs18}Cafe");
+    }
+}

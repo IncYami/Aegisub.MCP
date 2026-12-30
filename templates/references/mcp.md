@@ -49,10 +49,16 @@ For terminology and recurring decisions, follow [Project Knowledge](knowledge.md
 | Replace visible text | Use `replace_text` with `id` and `visible_text`. For an atomic batch, send unique IDs in `replace_text_batch.edits`. |
 | Check repeated wording | Use `list_text_groups`. Inspect all members across styles, speakers, and scenes. |
 | Apply one translation to a complete group | Use `replace_text_group` only when every member is in scope and needs identical wording. Require `automatic_apply: true`. Refresh groups after edits. |
+| Preview a scene | Use `render_frames` with `original`, `subtitles`, or `composite`. Supply `video_path` for video and `ass_path` with `expected_revision` for ASS. |
+| Measure a sign | Use `analyze_typesetting` with a target rectangle in PlayRes coordinates. Keep fitting separate from translation. |
 | Change script properties or global styles | Use `update_ass` with `expected_revision`. Check the saved revision with `inspect_ass`. |
 | Change ASS event fields or tags | Use `update_ass_events` with selected fields. Supply the complete text field for `raw_text`. |
 | Change ASS timing | Review `analyze_timing` proposals. Send only approved patches to `apply_timing`. |
 | Change ASS structure | Use `create_ass_events`, `insert_events_from_source`, `move_ass_event`, or `delete_ass_events` only within the authorized task. Refresh IDs immediately. |
+
+For frames, select up to six `timestamps_ms` or `event_ids` (midpoints). Video time equals ASS time plus `offset_ms`.
+Use `include_images: true` only for visual checks. Use `crop` in canvas pixels before scaling. Convert to PlayRes before fitting.
+Both tools use temporary ASS snapshots. If all temporary writes are prohibited, skip subtitle rendering and fitting.
 
 Keep each numbered marker once and in order. Preserve styled spans, escapes, and unrelated fields.
 Respect read-only results. Never use a raw edit to bypass a rejected text edit.

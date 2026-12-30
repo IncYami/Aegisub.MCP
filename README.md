@@ -94,6 +94,8 @@ Before committing Rust changes, run `nix-shell --run 'cargo fmt && cargo clippy 
 - `replace_text`: replace visible text using the revision returned by a read. In ASS, internal override blocks appear as `{1}`, `{2}`, etc.; keep each marker once and in the same order. For supported per-character gradients, the tool interpolates tags automatically. Plain SRT/WebVTT cues can contain multiple text lines.
 - `replace_segment`: replace one unique piece of text inside an event or cue without resending its full text. It requires `path`, `id`, `expected_revision`, `old_text`, and `new_text`. In regular ASS events, the matched text must stay within one visible text segment and cannot cross an override block. Supported gradients are rebuilt after replacement. Repeated matches are rejected.
 - `replace_text_batch`: validate and replace several events or cues in one file under one revision. If any edit fails, the file is left untouched. Duplicate IDs are rejected.
+- [`render_frames`](#visual-preview-and-sign-fitting) samples video, transparent subtitles, or the full composition.
+- [`analyze_typesetting`](#visual-preview-and-sign-fitting) measures a sign or proposes placement inside a supplied rectangle.
 - `analyze_timing`: read-only analysis of ASS, SRT, or WebVTT timing against frame timestamps and shot boundaries. Accepts `fps`, `frame_times_ms`, `timecodes_path`, or `video_path` (which probes frame timestamps with `ffprobe` and detects shot boundaries with `ffmpeg` using `scene_threshold`, caching results in a sibling `.keyframes/` directory as `# keyframe format v1` and `# timecode format v2` files). Proposes frame-accurate shot-boundary snaps and short-gap closing using Aegisub midpoint rounding while skipping drawings, karaoke, transforms, and non-matching styles.
 - `apply_timing`: atomically apply reviewed timing proposals (`id`, `start`, `end`) to a registered editable ASS subtitle prepared by `prepare_subtitle` or `create_ass`. Validates `expected_revision` and every timing patch before writing an autosave.
 
@@ -337,15 +339,41 @@ Use actual frame timestamps for variable frame rates. Treat each event as a half
 
 See the [timing procedure](templates/skills/subtitle-technical/references/timing.md) for shot alignment, gap closure, and review. Future work includes confidence estimates for detected cuts and validation on rendered sequences with intentional pauses and overlapping speakers.
 
-### Planned visual preview
+### Visual preview and sign fitting
 
-The server does not yet render video previews. Other open tasks include more typesetting effects and inline markup editing for SRT and WebVTT.
+Install FFmpeg with the libass `ass` filter. Put `ffmpeg` and `ffprobe` on PATH. Use local files and installed fonts.
+Both tools leave project files intact. They use temporary ASS snapshots and process pixels locally.
+With `ass_path`, supply the current `expected_revision` and a script with explicit PlayRes dimensions.
 
-A future preview should take a video, an ASS path and revision, an offset, and timestamps or an event ID. Decode frames by timestamp. Render all active events in layer order. Return the image, effective resolution, both timelines, active IDs, renderer versions, and font warnings.
+Call `render_frames` with `mode` set to `original` (video), `subtitles` (transparent ASS), or `composite` (both).
+Supply `video_path` for video. Select one to six `timestamps_ms` or use `event_ids` for event midpoints.
+Event IDs select times. All active events participate in the render.
+Video seek time equals subtitle time plus `offset_ms`. Sample times are requests, not measured frame timestamps.
+Use `crop` with x, y, width and height in canvas pixels before scaling. The default `max_width` is 960. The maximum is 4096.
+Set `include_images: true` to receive PNG content blocks in sample order, up to 6 MiB per batch.
+The default response contains metadata only. Verify fonts, rotated video and complex animation separately.
 
-- Reject stale revisions. Keep input files intact. Limit image dimensions, output size, and batch size. Clean up temporary frames.
-- Test nonzero offsets, variable frame rates, overlapping signs, missing glyphs, and position changes. Compare static and animated samples with Aegisub or libass.
-- Check several frames for motion. Verify signs against the image even when a dialogue cue overlaps in time. After an edit, render the new revision again.
+For a new sign, start with approved text in one timed ASS event. Call `analyze_typesetting` with a confirmed target in PlayRes units.
+
+```json
+{
+  "ass_path": "episode.ass",
+  "expected_revision": "<current revision>",
+  "event_id": 12,
+  "mode": "create",
+  "target": {"x": 600, "y": 200, "width": 720, "height": 120},
+  "min_font_size": 32,
+  "max_font_size": 100
+}
+```
+
+The default `inspect` mode measures visible pixels at the midpoint. `create` centers a plain single line and searches for a fitting font size.
+For new signs only, set `min_scale_x` from 90 to 100 to allow horizontal compression at the minimum font size.
+Only use `adapt` for an explicit resize of a simple positioned sign. It preserves placement and can reduce font size.
+During translation, retain existing master compositions. Never run fitting automatically.
+The tool does not detect signs, remove background text, or track motion.
+Bounds and fit describe the proposal when present. Overlap checks sample isolated masks at the midpoint of each shared interval, up to 12 other events.
+Check warnings and the full composite before delivery. Only apply approved `id` and `raw_text` through `update_ass_events`. Render the new revision again.
 
 Syntax references: [libass ASS format guide](https://github.com/libass/libass/wiki/ASS-File-Format-Guide) and [Aegisub override tag manual](https://aegisub.org/docs/latest/ass_tags/).
 

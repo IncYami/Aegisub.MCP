@@ -22,6 +22,9 @@ Report conflicts. Leave permanent entries unchanged.
 
 Before file work, read [MCP file operations](../../references/mcp.md), then use the [typesetting workflow](references/files.md). Read [cross-track context](../../references/context.md) when aligning subtitle tracks. For an ASS excerpt, return the requested tags or revised events directly. If the user requests only a proposal, do not apply it.
 
+For translation alone, keep the master composition. Do not run automatic fitting.
+For new signs, follow the [local fitting procedure](references/files.md#fit-a-new-sign).
+
 ## Establish the evidence
 
 1. Identify the working ASS, the selected events, and any protected master. Check project rules for timing, event count, order, styles, and line breaks.
