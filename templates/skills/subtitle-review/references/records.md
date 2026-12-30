@@ -1,37 +1,17 @@
-# Review records and handoff
+# Journal entries
 
-Follow the project's naming, language, format, and retention rules. Read relevant translation notes and earlier decisions when available. A translation from another team can have no prior records.
+Use the shared [episode Journal](../../../references/journal.md) as the only production record for the episode and target language. Do not create separate TL, REV, or Changelog files.
 
-## Findings and changes
+Update the Journal in place after each completed batch. Preserve prior approvals, decisions, and manual edits. Keep headings, states, and entries in the target language unless the project specifies another language.
 
-For a report, identify the affected events, the problem, its evidence, and the proposed correction. Keep out-of-scope concerns separate. For read-only work, return findings in the response. Do not write files.
+## Record review outcomes
 
-When the project requires a change log, update it after each batch. Preserve previous entries. Distinguish actual edits from pending proposals and failed writes.
+Update production status with the exact reviewed scope. Keep semantic and editorial coverage separate. Record the verified revision when available. Do not mark unchecked passages complete.
 
-Record enough information to check each decision.
+For each significant editorial choice, update its `D` entry with the final wording and reason. Record new candidates when source evidence supports them. Do not replace an earlier decision without recording the reversal.
 
-- Episode, track, event IDs, timestamps, and relevant revision
-- Review mode and reason for the correction
-- Previous and final wording
-- Source evidence for a meaning correction or the reading problem for an editorial change
-- Any unresolved dependency or follow-up
+For semantic or full review, resolve every viewer-note candidate in the reviewed scope. Update each `N` entry to `Confirmed`, `Rejected`, or `Pending`, with its reason or missing evidence. Keep the list open while any candidate is pending or proposed. When all decisions are final, close only the reviewed scope. Record zero confirmed entries when none qualify. Editorial review preserves existing approval and flags a changed premise for semantic review.
 
-For a combined correction, record both reasons against one final change. Do not count an intermediate draft as an applied edit.
+Record blockers as `P` entries. State the evidence or decision needed and the skill that can resolve the issue. Remove resolved issues from the active list and preserve their IDs and outcomes.
 
-## Terminology and optional viewer notes
-
-In `editorial` mode, flag potential issues for semantic review. Preserve existing approvals and note decisions. Skip the decisions below.
-
-In `semantic` and `full` modes, make these decisions only where sufficient source evidence exists.
-
-- Follow project rules for glossary updates. Keep uncertain variants provisional. If the project permits a permanent update, follow its validation and history requirements.
-- If the project uses viewer notes, evaluate each candidate within the reviewed scope. Include any new candidates supported by the source.
-- Check the final wording before deciding. A successful adaptation can eliminate the need for a note. Restore essential meaning in the subtitle first.
-- For confirmed candidates, record the location, evidence, residual loss, and point to explain. For rejected candidates, record the reason. Leave unsupported cases pending and identify the missing evidence.
-- Use the required project headings and empty-list conventions. Do not close the candidate list for an incomplete episode. Do not change a viewer notes track.
-
-## Coverage
-
-Distinguish events checked for meaning from events checked for writing. Identify unverified passages and the reason for each gap. State which sources you actually used. For a partial review, limit conclusions to the requested selection.
-
-If the user requests only corrected text, keep production commentary out of the subtitle. Use a separate report only when necessary or requested.
+Summarize consequential corrections and handoffs in change history. Record delivery separately from change history. Skip routine punctuation, individual timing changes, draft attempts, tool calls, and repeated status summaries. Never change a viewer-notes track during review.

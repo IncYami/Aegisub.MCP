@@ -1,26 +1,17 @@
-# Translation notes
+# Journal entries
 
-Use the existing project format, language, filenames, and headings. If the project requires records, update them with each completed batch. Preserve earlier decisions and avoid duplicate entries when work resumes.
+Use the shared [episode Journal](../../../references/journal.md) as the only production record for the episode and target language. Do not create separate TL or translation log files.
 
-If the project has no convention, use a companion Markdown file for significant decisions that require a durable record. For a text-only request, keep necessary caveats in the response unless the user requests a separate file. Respect requests for translation only.
+Update the Journal in place after each completed batch. Preserve prior approvals, decisions, and history. Keep headings, states, and entries in the target language unless the project specifies another language.
 
-## Record decisions for review
+## Record editorial decisions
 
-Include only the details needed to check the decision.
+Add a `D` entry for a decision that helps a future editor understand or verify the translation. Record the final choice and reason. Include a short source quotation only when it explains the choice.
 
-- Episode, track, event IDs, and timestamps or another stable locator
-- Working revision when available, especially before any later event reordering
-- Relevant source wording and supporting context
-- Target wording and a brief reason for the choice
-- Evidence for any unresolved reading, missing context, or provisional term
-- Follow-up for review or typesetting when necessary
+Record unresolved readings or provisional terminology as open issues when they need later evidence. Do not present a proposal as an approved decision.
 
-Include a reading or transliteration when it explains the mechanism. Do not invent missing evidence. Distinguish a provisional interpretation from a confirmed project decision.
+## Propose viewer notes
 
-## Propose optional viewer notes
+For a new viewer note, add an `N` entry with state `Proposed`. Preserve earlier review decisions. Record its location, evidence, mechanism, remaining loss, and point to explain. Keep essential meaning in the subtitle. Do not create the viewer notes track or confirm candidates during translation.
 
-If the project supports a separate notes track, identify losses that matter to viewers. Examples include a pun, a written character with two readings, or a cultural reference.
-
-For each candidate, identify the affected events and the evidence. State what the translation preserves, what it loses, and what an optional note could explain. Use the project's required empty-list convention when applicable.
-
-Keep essential meaning in the main subtitle. Leave approval to review. Do not create the viewer notes track during translation.
+Update production status for the completed scope. Keep semantic and editorial coverage separate. Skip routine punctuation, draft attempts, and repeated status summaries in change history.

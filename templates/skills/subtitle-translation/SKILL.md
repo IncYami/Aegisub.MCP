@@ -7,6 +7,8 @@ description: Translate anime dialogue, narration, signs, and lyrics into the req
 
 Produce natural, accurate subtitles that preserve character voice and narrative timing. No previous workflow stage is necessary.
 
+For production work, follow the [episode Journal](../../references/journal.md). Update it in place after each completed batch. Do not write to it for read-only checks or previews.
+
 ## Resolve the request
 
 1. Identify the episode, source material, target language, requested content, and output. Distinguish a working subtitle from a protected master.
@@ -26,7 +28,7 @@ Read [Sources and terminology](references/sources.md) to identify which evidence
 - For a supplied excerpt or a text-only request, return the translation in the requested format. Preserve any IDs, timestamps, speaker labels, numbered markers, and line breaks, including `\N`. Keep emphasis on the corresponding words. Do not create a subtitle file or require a server.
 - For selections, use adjacent events as context only. For unfinished work, identify confirmed gaps before editing. Leave completed translations intact.
 - Apply [Dialogue, signs, and songs](references/translation.md) to the requested content. Translate complete thoughts across the existing cuts. Keep each speaker, fact, and reveal in its intended interval.
-- For projects with translation records, follow [Translation notes](references/notes.md) as work progresses. Use the same reference for unresolved source questions or significant adaptations.
+- Follow [Journal entries](references/notes.md) to record significant decisions and unresolved source questions as work progresses.
 
 ## Check the result
 

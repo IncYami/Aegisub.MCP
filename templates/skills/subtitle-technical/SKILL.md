@@ -7,6 +7,9 @@ description: Prepare or audit ASS subtitles with Aegisub.MCP. Use for script pro
 
 Work directly on the ASS file. No earlier localization stage, translation script, or intermediate JSON file is necessary.
 
+After each authorized batch, update the [episode Journal](../../references/journal.md). Record significant timing exceptions and unresolved technical limits.
+After retiming or reordering, verify affected locators. Leave files intact during audits and previews.
+
 Follow the project's rules for the master subtitle, event order, timing, and delivery. Keep protected sources intact. Technical preparation does not authorize publication.
 
 ## Select the scope

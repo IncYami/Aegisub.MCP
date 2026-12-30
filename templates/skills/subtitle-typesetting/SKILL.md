@@ -7,6 +7,9 @@ description: Compose, adapt, or inspect ASS signs, titles, lyrics, and positione
 
 Match the function and appearance of the on-screen element. Keep the approved wording readable throughout the shot. Work with any project, language, or existing ASS style. No previous skill is required.
 
+After each authorized batch, update the [episode Journal](../../references/journal.md). Record significant visual adaptations and pending render checks.
+For inspections, proposals, and previews, leave files intact.
+
 ## Select the task
 
 - **Inspect** — Identify visual issues and propose corrections. For read-only work, do not register files for edits, collect fonts, or change subtitles.

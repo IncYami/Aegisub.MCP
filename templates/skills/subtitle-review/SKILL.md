@@ -5,7 +5,9 @@ description: Review existing anime subtitles or excerpts for source accuracy, ta
 
 # Review subtitles
 
-Start with an existing translation. Accept work from any translator or project. No previous skill, translation notes, or intermediate files are necessary.
+Start with an existing translation. Accept work from any translator or project. No prior Journal or intermediate files are necessary.
+
+For production work, update the [episode Journal](../../references/journal.md) after each completed batch. Keep reports and previews read-only.
 
 ## Select the review mode
 
@@ -34,7 +36,7 @@ Decide separately whether to report or apply changes. If the user requests findi
 - Read complete exchanges across event and batch boundaries. Keep a clear reason for every proposed change. Retain good solutions.
 - In `full`, carry the corrected meaning into the editorial pass. Compare the final text with the original translation and any available source evidence. Drop any polish that weakens accuracy or voice. Submit one final correction per affected event.
 - If the selected mode cannot resolve a problem, flag it separately. Do not expand the scope of the edit.
-- Follow [Review records](references/records.md) for change logs, terminology decisions, and optional viewer notes.
+- Follow [Journal entries](references/records.md) for review outcomes, editorial decisions, viewer-note decisions, and open issues.
 
 ## Deliver the result
 

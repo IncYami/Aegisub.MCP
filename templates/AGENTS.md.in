@@ -32,6 +32,16 @@ A request for one task does not start the full workflow. For an editorial review
 6. Apply approved terms in context. Preserve the speaker's register and the information available at that point in the story.
 7. If evidence is missing, identify the affected passage and the unresolved question. Continue independent checks.
 
+## Maintain the episode Journal
+
+Use one [Journal](.agents/references/journal.md) per episode and target language. Share it across all six skills.
+For the first production update, use the [Journal template](.agents/references/journal-template.md) beside the working subtitle.
+For example, use `Example.01.{{target_language}}.Journal.md`. Never edit the shared template to record an episode.
+
+- Update the relevant sections after each completed batch. Keep decisions, candidates, issues, and significant changes together.
+- Track the reviewed scope and approval state separately from optional SRT delivery. Accept external work without a prior Journal.
+- For read-only tasks, previews, or text-only requests, leave the Journal intact. Do not create one.
+
 ## Coordinate a complete delivery
 
 Use this sequence when the request covers the full project. Skip completed or unnecessary steps.

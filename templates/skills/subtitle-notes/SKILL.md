@@ -14,7 +14,11 @@ Create a separate, optional track for viewers who want context that the translat
 - **Check** the notes against the approvals, timing, and output format. Report findings without writing files.
 - **Preview** the proposed wording or SRT blocks in the response. Do not create files.
 
-Accept a completed review from any team. No specific skill, subtitle provider, or source language is required. Never edit the main subtitle, source tracks, review records, glossary, or production logs.
+Accept a completed review from any team. No specific skill, subtitle provider, or source language is required. Never edit the main subtitle, source tracks, glossary, or review decisions.
+
+Read confirmed entries in the [episode Journal](../../references/journal.md) or use an equivalent approved list.
+After verified SRT delivery, record the covered scope, source revision, and delivered candidate IDs in Production status.
+Keep approval states intact. For checks and previews, leave all files intact.
 
 ## Resolve the inputs
 

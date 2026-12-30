@@ -30,6 +30,7 @@ fn main() -> io::Result<()> {
     let mut files = Vec::new();
     collect(Path::new("templates/skills"), &mut files)?;
     collect(Path::new("templates/languages"), &mut files)?;
+    collect(Path::new("templates/references"), &mut files)?;
     files.sort();
     let mut table = String::from("&[\n");
     for name in files {

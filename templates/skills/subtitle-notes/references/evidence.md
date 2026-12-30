@@ -1,10 +1,12 @@
 # Approvals and evidence
 
+Use the [Journal guide](../../../references/journal.md) to interpret localized states and review coverage.
+
 ## Establish the review boundary
 
-Use only the confirmed viewer notes section of the completed review or an equivalent approved list from the project. Accept a supplied list when it represents final approval for the requested scope. Match the episode, cut, language, and review revision when available.
+Use only confirmed entries from a completed review scope in the Journal or an equivalent approved list. Match the episode, cut, target language, and review revision when available.
 
-Do not use preliminary translation notes, rejections, pending decisions, or a change log as a candidate list. Do not reopen the glossary, review history, or complete episode to discover explanations.
+Do not use proposed, pending, or rejected entries as a candidate list. Do not search the episode or history to discover explanations.
 
 | Review state | Action |
 |---|---|

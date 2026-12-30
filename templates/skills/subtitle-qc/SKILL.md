@@ -5,7 +5,9 @@ description: Run final quality control on anime subtitles, selected scenes, or a
 
 # Check subtitle quality
 
-Evaluate the actual delivery candidate. Accept subtitles from any team. No previous skill, change log, or specific source language is required.
+Follow the [episode Journal](../../references/journal.md) for authorized production changes. Audits, read-only checks, and previews do not write to the journal.
+
+Evaluate the actual delivery candidate. Accept subtitles from any team. No previous skill or specific source language is required.
 
 ## Select the scope and mode
 

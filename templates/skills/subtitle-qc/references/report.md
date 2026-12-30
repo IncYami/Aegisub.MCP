@@ -31,7 +31,7 @@ Recalculate the verdict after verified fixes. A proposed correction remains open
 1. Give the verdict, scope, filename or track, and inspected revision when available.
 2. List open defects in order of impact. Give the event ID or timestamp, observed issue, evidence, consequence, and recommended action.
 3. State coverage for each relevant area. Distinguish complete checks, samples, missing evidence, and excluded tasks. Give counts or time ranges where possible.
-4. Separate verified fixes from proposals and pending rechecks. Identify the resulting revision. If the project requires a change log, update it after each authorized batch.
+4. Separate verified fixes from proposals and pending rechecks. Identify the resulting revision. After each authorized batch, update the Journal with verified fixes and unresolved delivery issues. Keep audits read-only.
 5. If no defect is confirmed, say so. Preserve any limitations in the verdict. Do not invent findings to fill a template.
 
 Example for a full release check with no media available.

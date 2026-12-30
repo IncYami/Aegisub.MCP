@@ -74,7 +74,7 @@ Before committing Rust changes, run `nix-shell --run 'cargo fmt && cargo clippy 
 
 ## Available tools
 
-- [`initialize_project`](#initialize-a-project) installs the root `AGENTS.md`, six subtitle skills, and one editorial profile. Pass the absolute `project_path`. The optional `target_language` defaults to `pt-BR`. Set `dry_run` to `true` for a preview.
+- [`initialize_project`](#initialize-a-project) installs the root `AGENTS.md`, six subtitle skills, shared Journal files, and one editorial profile. Pass the absolute `project_path`. The optional `target_language` defaults to `pt-BR`. Set `dry_run` to `true` for a preview.
 - `prepare_subtitle`: save an original copy of an existing ASS, SSA, SRT, or WebVTT subtitle before editing it in place. Pass `source_path`. The tool creates `.autosave/` beside the subtitle and saves a file named like `episode.2026-10-08T14-30-15.123456789Z.ORIGINAL.ass`. It returns `editable_path`, `backup_path`, and the current revision. Existing original copies are never overwritten.
 - `create_ass`: create an empty `.ass` with a complete base script and style. Pass a new `destination_path` and optionally `title`, `play_res_x`, `play_res_y`, `font_name`, and `font_size`. Existing files are never overwritten. The result includes `working_path` and its initial revision.
 - `collect_fonts`: inspect fonts used by an ASS subtitle and copy their installed files. Pass `ass_path` and optionally `destination_path`. By default, it creates a `fonts/` directory beside the ASS. It reads style fonts and inline `\\fn`, `\\b`, and `\\i` overrides, checks glyph coverage with DirectWrite on Windows or Fontconfig on other platforms, and reports missing fonts, glyphs, or requested bold/italic faces in structured warnings. It copies each selected TTF, OTF, TTC, or OTC file unchanged, including variable fonts and collections. Files use organized names such as `Lato-Bold.ttf` or `Inter-Variable.ttf`. Existing files are never overwritten; a content hash is added to the name if a different file already uses it.
@@ -158,6 +158,21 @@ The `agents_md` field reports the status of the root `AGENTS.md`. Its value is `
 Run the tool again to restore missing files. It preserves existing files, subtitles, and unrelated skills. Use a direct directory path without links, junctions, `..`, `.agents`, or `.autosave`. The tool checks the layout before installation. It publishes each complete file separately. If an I/O failure interrupts installation, correct the cause and retry.
 
 To bundle another language, add its editorial profile to `templates/languages/<language-tag>.md` and rebuild the server. For a project-specific language, place the profile directly in `.agents/languages/`.
+
+## Episode Journal
+
+`initialize_project` installs the [Journal guide](templates/references/journal.md) and [blank template](templates/references/journal-template.md) under `.agents/references/`.
+For manual installation, copy both files to that directory.
+The installer does not create episode records. Any skill can start a Journal during production.
+
+Keep one Markdown file beside the working subtitle for each episode and target language.
+For example, use `Example.01.pt-BR.Journal.md`.
+The six skills share production status, editorial decisions, viewer note candidates, open issues, and significant changes.
+A semantic or full review confirms candidates. The optional SRT remains a separate deliverable.
+Read-only tasks leave the Journal intact.
+
+When upgrading, check the `preserved` list and `agents_md`. Merge the Journal instructions into customized files as needed.
+Retain existing records and carry forward relevant decisions without duplicating separate logs.
 
 ## Subtitle skills
 

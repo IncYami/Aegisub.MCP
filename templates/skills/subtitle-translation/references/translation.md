@@ -20,7 +20,7 @@ Keep the same connection across events when possible. If a literal translation b
 
 For example, a character may misread a name on a badge. Preserve the difference between the mistaken reading and the correction. Do not reveal the correct name in the first line.
 
-Keep the main subtitle understandable on its own. Record a significant loss in [translation notes](notes.md). Never insert an explanation into an ASS override block.
+Keep the main subtitle understandable on its own. Record a significant loss as a proposed viewer-note entry in the episode Journal. Never insert an explanation into an ASS override block.
 
 ## Signs, titles, and messages
 

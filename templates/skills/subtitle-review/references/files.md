@@ -19,7 +19,7 @@ For a read-only review, return findings without calling `prepare_subtitle`, writ
 5. Leave drawings, read-only events, and unsupported effects intact. Record proposed corrections that require manual formatting. Do not bypass text validation with raw ASS updates.
 6. For a batch, call `replace_text_batch` with `path`, `expected_revision`, and `edits`. Use `editable_path` as the path. Each edit contains a unique `id` and the final `visible_text`. For one event, use `replace_text`. Skip unchanged events and empty batches.
 7. If validation rejects a batch, correct the invalid edits before retrying. If another writer changes the revision, reread the file and reconcile pending changes. Never retry stale edits blindly.
-8. Use the returned revision after each write. Update required [review records](records.md) with the actual outcome of each batch.
+8. Use the returned revision after each write. Update the episode Journal with the actual outcome of each completed batch.
 
 ## Verify the result
 

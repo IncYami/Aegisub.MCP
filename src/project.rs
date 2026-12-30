@@ -151,7 +151,7 @@ pub(crate) fn initialize(
     // Check the entire layout before creating even the first directory.
     let mut pending = Vec::new();
     for &(name, bytes) in TEMPLATES {
-        if !name.starts_with("skills/") && name != selected {
+        if !name.starts_with("skills/") && !name.starts_with("references/") && name != selected {
             continue;
         }
         let destination = agents.join(name);
@@ -188,7 +188,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preview_and_install_match_all_six_skills_and_one_profile() {
+    fn preview_and_install_match_skills_profile_and_shared_journal_references() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("Série nova").join("Season 1");
         let preview = initialize(&root, "pt-br", true).unwrap();
@@ -216,7 +216,11 @@ mod tests {
         ] {
             assert!(instructions.contains(&format!("(.agents/skills/subtitle-{name}/SKILL.md)")));
             let skill = skills.join(format!("subtitle-{name}"));
-            assert!(skill.join("SKILL.md").is_file());
+            assert!(
+                fs::read_to_string(skill.join("SKILL.md"))
+                    .unwrap()
+                    .contains("(../../references/journal.md)")
+            );
             assert!(skill.join("agents/openai.yaml").is_file());
             assert!(
                 skill
@@ -228,6 +232,15 @@ mod tests {
             );
         }
         assert_eq!(fs::read_dir(agents.join("languages")).unwrap().count(), 1);
+        let references = agents.join("references");
+        assert_eq!(fs::read_dir(&references).unwrap().count(), 2);
+        for name in ["references/journal.md", "references/journal-template.md"] {
+            assert!(result.created.contains(&name));
+            assert!(agents.join(name).is_file());
+            assert!(instructions.contains(&format!("(.agents/{name})")));
+        }
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+        assert!(!root.join(".agents/journal.md").exists());
         for name in &result.created {
             assert_eq!(
                 fs::read(agents.join(name)).unwrap(),
@@ -246,7 +259,11 @@ mod tests {
         let root = temp.path();
         initialize(root, "pt-BR", false).unwrap();
         let agents = root.join(".agents");
-        let custom = ["languages/pt-BR.md", "skills/subtitle-review/SKILL.md"];
+        let custom = [
+            "languages/pt-BR.md",
+            "references/journal.md",
+            "skills/subtitle-review/SKILL.md",
+        ];
         let missing = "skills/subtitle-notes/references/timing.md";
         for name in custom {
             fs::write(agents.join(name), "Local rules").unwrap();
@@ -273,6 +290,24 @@ mod tests {
             fs::read_to_string(root.join("AGENTS.md")).unwrap(),
             "Project"
         );
+    }
+
+    #[test]
+    fn upgrade_adds_journal_guidance_without_touching_episode_records() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        initialize(root, "pt-BR", false).unwrap();
+        let agents = root.join(".agents");
+        let missing = ["references/journal-template.md", "references/journal.md"];
+        for name in missing {
+            fs::remove_file(agents.join(name)).unwrap();
+        }
+        let record = root.join("Example.01.pt-BR.Journal.md");
+        fs::write(&record, "N001").unwrap();
+        let preview = initialize(root, "pt-BR", true).unwrap();
+        assert_eq!(preview.would_create, missing);
+        assert_eq!(initialize(root, "pt-BR", false).unwrap().created, missing);
+        assert_eq!(fs::read_to_string(record).unwrap(), "N001");
     }
 
     #[test]
