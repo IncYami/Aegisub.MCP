@@ -71,6 +71,24 @@ Use strings for `layer` and the margin fields. Use the exact existing style name
 
 Keep `\N`, `\n`, and `\h` in their original sequence by default. If the project permits a specific count change, set `allow_escape_changes: true` only on that patch. Use one physical line per event.
 
+### Check local fonts and collisions
+
+Use the same `fonts_dir` for `analyze_typesetting` and ASS previews in `render_frames`.
+Supply a trusted folder with up to 256 regular TTF, OTF, TTC, or OTC files totaling at most 128 MiB.
+The renderer stages these files temporarily. It skips subfolders. It does not install fonts or change system font discovery.
+Check the composite for font substitutions. An available folder does not guarantee a matching face.
+
+- Set `collision_padding` in PlayRes units for the minimum gap between rendered bounds. The default is zero.
+- Use `allow_overlap_ids` only for confirmed intentional layers, such as the sign's own mask. Refresh IDs after structural edits.
+- Use `inspect` with a target to identify conflicts in `overlaps`. The check uses isolated bounding boxes, including outlines and shadows.
+- For a static sign, `create` can shift the anchor inside the target. `adapt` preserves the anchor. Both can reduce the size.
+- If no size fits, check the target and timing. Never move dialogue, hide other signs, or ignore unrelated IDs to force a fit.
+- Check masks separately. Batch mask analysis does not check text placement.
+- Render the full composition at entry, midpoint, exit, and near other event boundaries. Check automatic stacking and motion between samples.
+
+The analyzer checks each shared interval at its midpoint. Animated events also use samples near both ends.
+If the request exceeds 96 collision samples, the analyzer stops without a proposal.
+
 ### Check multiple labels
 
 Read `detection.rows` from top to bottom. Each row lists candidate IDs from left to right. Confirm the reading order against the image.

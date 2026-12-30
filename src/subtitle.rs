@@ -8,6 +8,7 @@ mod ass_mutation;
 mod audit;
 mod automation;
 mod autosave;
+mod collision;
 mod context;
 mod direct_events;
 mod edit;

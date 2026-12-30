@@ -39,6 +39,7 @@ For new signs, use [local detection and fitting](references/files.md#fit-a-new-s
 ## Compose the scene
 
 - Use [Composition](references/composition.md) for anchors, typography, fit, contrast, and placement.
+- Check [local fonts and collisions](references/files.md#check-local-fonts-and-collisions) before fitting a sign. Verify the result with the same font folder.
 - Use [Layers and effects](references/effects.md) for overlapping components, clipping, perspective, motion, karaoke, and gradients.
 - Preserve the approved wording, punctuation, spelling, and reading order. Follow the writing direction and shaping requirements of the script. If a shorter translation is necessary, flag the affected event for editorial review.
 - Keep the master timing and the project's event structure by default. Limit authorized timing changes to the selected visual effect. Leave script-wide properties, style definitions, and dialogue synchronization to technical preparation.

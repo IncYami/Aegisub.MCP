@@ -372,6 +372,25 @@ The default `inspect` mode measures visible pixels at the midpoint. `create` cen
 For new signs only, set `min_scale_x` from 90 to 100 to allow horizontal compression at the minimum font size.
 Only use `adapt` for an explicit resize of a simple positioned sign. It preserves placement and can reduce font size.
 During translation, retain existing master compositions. Never run fitting automatically.
+
+### Check local fonts and collisions
+
+Use the same `fonts_dir` for `analyze_typesetting` and ASS previews in `render_frames`.
+Supply a trusted folder with up to 256 regular TTF, OTF, TTC, or OTC files totaling at most 128 MiB.
+The renderer stages these files temporarily. It skips subfolders. It does not install fonts or change system font discovery.
+Check the composite for font substitutions. An available folder does not guarantee a matching face.
+
+- Set `collision_padding` in PlayRes units for the minimum gap between rendered bounds. The default is zero.
+- Use `allow_overlap_ids` only for confirmed intentional layers, such as the sign's own mask. Refresh IDs after structural edits.
+- Use `inspect` with a target to identify conflicts in `overlaps`. The check uses isolated bounding boxes, including outlines and shadows.
+- For a static sign, `create` can shift the anchor inside the target. `adapt` preserves the anchor. Both can reduce the size.
+- If no size fits, check the target and timing. Never move dialogue, hide other signs, or ignore unrelated IDs to force a fit.
+- Check masks separately. Batch mask analysis does not check text placement.
+- Render the full composition at entry, midpoint, exit, and near other event boundaries. Check automatic stacking and motion between samples.
+
+The analyzer checks each shared interval at its midpoint. Animated events also use samples near both ends.
+If the request exceeds 96 collision samples, the analyzer stops without a proposal.
+
 ### Detect sign regions locally
 
 For a new sign without a known rectangle, supply `video_path` instead of `target`. Use the matching cut.

@@ -1,4 +1,4 @@
-use super::{Document, Result, error};
+use super::{Document, Result, collision, error};
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -24,6 +24,14 @@ pub struct TargetRect {
 #[serde(deny_unknown_fields)]
 pub struct TypesettingArgs {
     pub ass_path: String,
+    /// Optional directory of trusted local fonts. Use the same directory for previews.
+    pub fonts_dir: Option<String>,
+    /// Minimum gap between rendered bounds in PlayRes units. Default: 0.
+    #[serde(default)]
+    pub collision_padding: u32,
+    /// Exclude only intentional overlaps, such as the selected sign's own mask.
+    #[serde(default)]
+    pub allow_overlap_ids: Vec<usize>,
     pub expected_revision: String,
     pub event_id: usize,
     /// Use a known rectangle in PlayRes units or supply video_path for detection.
@@ -94,7 +102,7 @@ pub struct TypesettingResult {
     pub warnings: Vec<String>,
 }
 
-fn alpha_bounds(image: &image::RgbaImage) -> Option<PixelRect> {
+pub(super) fn alpha_bounds(image: &image::RgbaImage) -> Option<PixelRect> {
     let (mut left, mut top, mut right, mut bottom) = (image.width(), image.height(), 0, 0);
     let mut found = false;
     for (x, y, pixel) in image.enumerate_pixels() {
@@ -271,6 +279,10 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         .iter()
         .find(|e| e.id == args.event_id)
         .ok_or_else(|| error("Unknown event ID"))?;
+    if args.collision_padding > size.0.max(size.1) {
+        return Err(error("Collision padding exceeds PlayRes"));
+    }
+    let fonts = super::render::LocalFonts::new(args.fonts_dir.as_deref())?;
     let start = super::frames::ms(&event.start)?;
     let end = super::frames::ms(&event.end)?;
     if start >= end {
@@ -452,7 +464,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     }
     drop(frame);
     let draw = |id, raw: &str, time| {
-        super::render::render(
+        fonts.render(
             None,
             Some(&isolated(&doc, &lines, id, raw)),
             time,
@@ -461,8 +473,29 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             size.1,
         )
     };
-    let mut pixels = draw(event.id, &event.raw_text, sample_ms)?;
-    let mut bounds = alpha_bounds(&pixels);
+    let pad = args.collision_padding;
+    let obstacles = collision::sample(
+        &doc,
+        event.id,
+        (start, end),
+        &args.allow_overlap_ids,
+        motion.is_some(),
+        &draw,
+    )?;
+    let mut bounds = alpha_bounds(&draw(event.id, &event.raw_text, sample_ms)?);
+    let mut overlaps = if collision::animated(&event.raw_text) {
+        collision::moving_hits(&obstacles, pad, |time| {
+            draw(event.id, &event.raw_text, time)
+        })?
+    } else {
+        bounds
+            .as_ref()
+            .map(|b| collision::hits(b, &obstacles, pad))
+            .unwrap_or_default()
+    };
+    if !obstacles.is_empty() {
+        warnings.push("Collision checks use isolated event bounds at sampled times. Verify automatic stacking and animated layers in the composite.".into());
+    }
     let mut proposal = None;
     let mut fit_failed = false;
     let fits = |b: &PixelRect| within(b, t) && !edge(b, size);
@@ -522,24 +555,50 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             .rsplit('}')
             .next()
             .is_some_and(|s| uppercase_visible_text(s) != s);
-        if !adapt || needs_case || !bounds.as_ref().is_some_and(fits) {
+        if !adapt || needs_case || !overlaps.is_empty() || !bounds.as_ref().is_some_and(fits) {
             let minimum = lo;
-            let trial = |font_size: u32, scale_x: Option<u32>| -> Result<Option<_>> {
+            let mut blocked = std::collections::BTreeSet::new();
+            let mut trial = |font_size: u32, scale_x: Option<u32>| -> Result<Option<_>> {
                 let scale = scale_x.map(|x| format!("\\fscx{x}")).unwrap_or_default();
-                let raw_text = format!("{prefix}{tag}{font_size}{scale}{suffix}");
-                let image = draw(event.id, &raw_text, sample_ms)?;
-                Ok(alpha_bounds(&image).filter(fits).map(|b| {
-                    (
-                        TypesettingProposal {
-                            id: event.id,
-                            raw_text,
-                            font_size,
-                            scale_x,
-                        },
-                        b,
-                        image,
-                    )
-                }))
+                let mut raw_text = format!("{prefix}{tag}{font_size}{scale}{suffix}");
+                let Some(mut b) = alpha_bounds(&draw(event.id, &raw_text, sample_ms)?).filter(fits)
+                else {
+                    return Ok(None);
+                };
+                let hits = collision::hits(&b, &obstacles, pad);
+                if motion.is_none() && !hits.is_empty() {
+                    blocked.extend(hits);
+                    if adapt {
+                        return Ok(None);
+                    }
+                    let Some((dx, dy)) = collision::relocate(&b, t, &obstacles, pad) else {
+                        return Ok(None);
+                    };
+                    let (x, y) = ((t.x + t.width / 2) as i32, (t.y + t.height / 2) as i32);
+                    raw_text = raw_text.replacen(
+                        &format!(r"\pos({x},{y})"),
+                        &format!(r"\pos({},{})", x + dx, y + dy),
+                        1,
+                    );
+                    let Some(shifted) =
+                        alpha_bounds(&draw(event.id, &raw_text, sample_ms)?).filter(fits)
+                    else {
+                        return Ok(None);
+                    };
+                    if !collision::hits(&shifted, &obstacles, pad).is_empty() {
+                        return Ok(None);
+                    }
+                    b = shifted;
+                }
+                Ok(Some((
+                    TypesettingProposal {
+                        id: event.id,
+                        raw_text,
+                        font_size,
+                        scale_x,
+                    },
+                    b,
+                )))
             };
             let mut best = largest(lo, hi, |n| trial(n, None))?;
             if best.is_none()
@@ -552,7 +611,8 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             if let Some(track) = &motion
                 && let Some(initial) = best.take()
             {
-                let valid = |raw: &str| -> Result<bool> {
+                let mut moving_blocked = std::collections::BTreeSet::new();
+                let mut valid = |raw: &str| -> Result<bool> {
                     for sample in &track.samples {
                         if sample.time_ms == sample_ms {
                             continue;
@@ -564,14 +624,18 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
                             return Ok(false);
                         }
                     }
-                    Ok(true)
+                    let hits =
+                        collision::moving_hits(&obstacles, pad, |time| draw(event.id, raw, time))?;
+                    let clear = hits.is_empty();
+                    moving_blocked.extend(hits);
+                    Ok(clear)
                 };
                 best = if valid(&initial.0.raw_text)? {
                     Some(initial)
                 } else {
                     largest(minimum, initial.0.font_size - 1, |n| {
                         let fit = trial(n, None)?;
-                        if let Some((p, _, _)) = &fit
+                        if let Some((p, _)) = &fit
                             && !valid(&p.raw_text)?
                         {
                             return Ok(None);
@@ -579,56 +643,26 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
                         Ok(fit)
                     })?
                 };
+                blocked.extend(moving_blocked);
             }
-            if let Some((p, b, img)) = best {
+            if let Some((p, b)) = best {
                 proposal = Some(p);
                 bounds = Some(b);
-                pixels = img;
+                overlaps.clear();
             } else {
                 fit_failed = true;
+                overlaps.extend(blocked);
+                overlaps.sort_unstable();
+                overlaps.dedup();
                 warnings.push("No safe fit in the requested size range".into());
             }
         }
     }
 
-    let mut overlaps = Vec::new();
-    let mut checked = 0;
-    for other in &doc.events {
-        if other.id == event.id {
-            continue;
-        }
-        let a = super::frames::ms(&other.start)?.max(start);
-        let b = super::frames::ms(&other.end)?.min(end);
-        if a >= b {
-            continue;
-        }
-        if checked >= 12 {
-            warnings.push("Only the first 12 overlapping events were sampled".into());
-            break;
-        }
-        checked += 1;
-        let time = a + (b - a) / 2;
-        let mask = draw(other.id, &other.raw_text, time)?;
-        let selected = if time != sample_ms && (proposal.is_none() || motion.is_some()) {
-            let raw = proposal
-                .as_ref()
-                .map_or(event.raw_text.as_str(), |p| p.raw_text.as_str());
-            Some(draw(event.id, raw, time)?)
-        } else {
-            None
-        };
-        if selected
-            .as_ref()
-            .unwrap_or(&pixels)
-            .pixels()
-            .zip(mask.pixels())
-            .any(|(p, q)| p[3] > 0 && q[3] > 0)
-        {
-            overlaps.push(other.id);
-        }
-    }
     if !overlaps.is_empty() {
-        warnings.push("Check overlapping ink in the full composition".into());
+        warnings.push(
+            "Event bounds conflict at the requested clearance. Check the listed event IDs.".into(),
+        );
     }
     if bounds.is_none() {
         warnings.push("No visible pixels at this sample".into());
@@ -641,7 +675,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         event_id: event.id,
         mode: args.mode,
         target: Some(t.clone()),
-        fits: !fit_failed && bounds.as_ref().is_some_and(fits),
+        fits: !fit_failed && overlaps.is_empty() && bounds.as_ref().is_some_and(fits),
         motion,
         mask,
         masks,
@@ -696,6 +730,9 @@ mod tests {
         let revision = crate::subtitle::ass::hash(content.as_bytes());
         let args = TypesettingArgs {
             ass_path: path.into(),
+            fonts_dir: None,
+            collision_padding: 0,
+            allow_overlap_ids: vec![],
             expected_revision: revision.clone(),
             event_id: 1,
             mode: TypesettingMode::Create,
@@ -734,6 +771,59 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path).unwrap(), content);
     }
 
+    #[test]
+    fn collisions_move_a_new_sign_or_withhold_the_proposal() {
+        if !std::process::Command::new("ffmpeg")
+            .arg("-filters")
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(" ass "))
+        {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("overlap.ass");
+        crate::subtitle::create_ass(
+            path.to_str().unwrap(),
+            &crate::subtitle::AssTemplateOptions {
+                title: "Overlap".into(),
+                play_res_x: 320,
+                play_res_y: 180,
+                font_name: "Arial".into(),
+                font_size: Some(24),
+            },
+        )
+        .unwrap();
+        let mut script = std::fs::read_to_string(&path).unwrap();
+        script.push_str("Dialogue: 1,0:00:00.00,0:00:01.00,Default,,0,0,0,,Exit\n");
+        script.push_str(
+            "Dialogue: 2,0:00:00.80,0:00:01.20,Default,,0,0,0,,{\\an5\\pos(160,90)}BLOCK\n",
+        );
+        script.push_str(
+            "Dialogue: 1,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\an5\\pos(160,90)}AFTER\n",
+        );
+        std::fs::write(&path, &script).unwrap();
+        let analyze = |height, allowed: Vec<usize>| {
+            analyze_typesetting(serde_json::from_value(serde_json::json!({
+            "ass_path":path,"expected_revision":super::super::ass::hash(script.as_bytes()),"event_id":1,
+            "mode":"create","target":{"x":115,"y":90-height/2,"width":90,"height":height},
+            "min_font_size":22,"max_font_size":22,"collision_padding":3,"allow_overlap_ids":allowed
+        })).unwrap()).unwrap()
+        };
+        let blocked = analyze(32, vec![]);
+        assert!(!blocked.fits && blocked.proposal.is_none());
+        assert_eq!(blocked.overlaps, [2]);
+        let shifted = analyze(140, vec![]);
+        assert!(shifted.fits && shifted.overlaps.is_empty());
+        assert!(!shifted.proposal.unwrap().raw_text.contains(r"\pos(160,90)"));
+        assert!(
+            analyze(32, vec![2])
+                .proposal
+                .unwrap()
+                .raw_text
+                .contains(r"\pos(160,90)")
+        );
+        assert_eq!(std::fs::read_to_string(path).unwrap(), script);
+    }
     #[test]
     fn alpha_is_measured_inclusively() {
         let mut img = image::RgbaImage::new(12, 10);

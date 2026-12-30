@@ -2,6 +2,7 @@ use super::{Result, error};
 use image::RgbaImage;
 use std::{
     io::Read,
+    path::Path,
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -67,6 +68,18 @@ pub(super) fn render(
     width: u32,
     height: u32,
 ) -> Result<RgbaImage> {
+    render_with_fonts(video, ass, time_ms, offset_ms, width, height, None)
+}
+
+fn render_with_fonts(
+    video: Option<&str>,
+    ass: Option<&str>,
+    time_ms: u64,
+    offset_ms: i64,
+    width: u32,
+    height: u32,
+    fonts: Option<&tempfile::TempDir>,
+) -> Result<RgbaImage> {
     validate_size(width, height)?;
     if video.is_none() && ass.is_none() {
         return Err(error("Supply video or ASS"));
@@ -102,13 +115,23 @@ pub(super) fn render(
     let mut filter =
         format!("trim=end_frame=1,scale={width}:{height}:flags=lanczos,setsar=1,format=rgba");
     let _workspace = if let Some(content) = ass {
-        let dir = tempfile::tempdir().map_err(|e| error(e.to_string()))?;
-        std::fs::write(dir.path().join("frame.ass"), content).map_err(|e| error(e.to_string()))?;
-        command.current_dir(dir.path());
+        let workspace = if fonts.is_none() {
+            Some(tempfile::tempdir().map_err(|e| error(e.to_string()))?)
+        } else {
+            None
+        };
+        let dir = fonts.or(workspace.as_ref()).unwrap().path();
+        std::fs::write(dir.join("frame.ass"), content).map_err(|e| error(e.to_string()))?;
+        command.current_dir(dir);
+        let fonts_option = if fonts.is_some() {
+            ":fontsdir=fonts"
+        } else {
+            ""
+        };
         filter.push_str(&format!(
-            ",settb=1/1000,setpts={time_ms},ass=filename=frame.ass:alpha=1,setpts=0"
+            ",settb=1/1000,setpts={time_ms},ass=filename=frame.ass{fonts_option}:alpha=1,setpts=0"
         ));
-        Some(dir)
+        workspace
     } else {
         None
     };
@@ -133,6 +156,91 @@ pub(super) fn render(
         return Err(error("No complete video frame at the requested time"));
     }
     RgbaImage::from_raw(width, height, bytes).ok_or_else(|| error("Invalid RGBA frame"))
+}
+
+/// Holds a private, temporary font directory for a user-selected font collection.
+/// Font files are copied once per renderer and are never installed or modified.
+pub(super) struct LocalFonts {
+    workspace: Option<tempfile::TempDir>,
+}
+
+impl LocalFonts {
+    pub(super) fn new(path: Option<&str>) -> Result<Self> {
+        let Some(path) = path else {
+            return Ok(Self { workspace: None });
+        };
+        let source = std::path::absolute(path).map_err(|e| error(e.to_string()))?;
+        if !source.is_dir() {
+            return Err(error("Expected a local fonts directory"));
+        }
+        let workspace = tempfile::tempdir().map_err(|e| error(e.to_string()))?;
+        let font_dir = workspace.path().join("fonts");
+        std::fs::create_dir_all(&font_dir).map_err(|e| error(e.to_string()))?;
+        let mut files = Vec::new();
+        let mut total_size = 0u64;
+        for entry in std::fs::read_dir(&source).map_err(|e| error(e.to_string()))? {
+            let entry = entry.map_err(|e| error(e.to_string()))?;
+            let kind = entry.file_type().map_err(|e| error(e.to_string()))?;
+            if !kind.is_file() || !is_font(&entry.path()) {
+                continue;
+            }
+            total_size = total_size
+                .checked_add(entry.metadata().map_err(|e| error(e.to_string()))?.len())
+                .ok_or_else(|| error("Local fonts directory exceeds the size limit"))?;
+            files.push(entry.path());
+        }
+        if files.is_empty() {
+            return Err(error(
+                "Fonts directory contains no TTF, OTF, TTC, or OTC files",
+            ));
+        }
+        if files.len() > 256 || total_size > 128 * 1024 * 1024 {
+            return Err(error("Local fonts directory exceeds 256 files or 128 MiB"));
+        }
+        for file in files {
+            std::fs::copy(
+                &file,
+                font_dir.join(
+                    file.file_name()
+                        .ok_or_else(|| error("Invalid font file name"))?,
+                ),
+            )
+            .map_err(|e| error(format!("Cannot stage local font: {e}")))?;
+        }
+        Ok(Self {
+            workspace: Some(workspace),
+        })
+    }
+
+    pub(super) fn render(
+        &self,
+        video: Option<&str>,
+        ass: Option<&str>,
+        time_ms: u64,
+        offset: i64,
+        width: u32,
+        height: u32,
+    ) -> Result<RgbaImage> {
+        render_with_fonts(
+            video,
+            ass,
+            time_ms,
+            offset,
+            width,
+            height,
+            self.workspace.as_ref(),
+        )
+    }
+}
+
+fn is_font(path: &Path) -> bool {
+    path.extension()
+        .and_then(|v| v.to_str())
+        .is_some_and(|ext| {
+            ["ttf", "otf", "ttc", "otc"]
+                .iter()
+                .any(|v| ext.eq_ignore_ascii_case(v))
+        })
 }
 
 fn run(mut command: Command, limit: usize) -> Result<Vec<u8>> {
@@ -212,11 +320,37 @@ fn validate_size(width: u32, height: u32) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_size;
+    use super::{is_font, validate_size};
     #[test]
     fn validates_render_bounds() {
         assert!(validate_size(1920, 1080).is_ok());
         assert!(validate_size(0, 1).is_err());
         assert!(validate_size(8192, 8192).is_err());
+    }
+
+    #[test]
+    fn private_font_directory_is_flat_and_temporary() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("local 'fonts' [01]");
+        std::fs::create_dir_all(dir.join("nested")).unwrap();
+        let path = dir.to_str();
+        std::fs::write(dir.join("nested/ignored.ttf"), b"test").unwrap();
+        assert!(super::LocalFonts::new(path).is_err());
+        let file = dir.join("A.OTF");
+        std::fs::write(&file, b"test").unwrap();
+        let fonts = super::LocalFonts::new(path).unwrap();
+        let temp = fonts.workspace.as_ref().unwrap().path().to_owned();
+        assert!(temp.join("fonts/A.OTF").is_file());
+        drop(fonts);
+        assert!(!temp.exists());
+        assert_eq!(std::fs::read(file).unwrap(), b"test");
+    }
+
+    #[test]
+    fn accepts_supported_font_extensions_case_insensitively() {
+        for name in ["a.ttf", "b.OTF", "c.ttc", "d.otc"] {
+            assert!(is_font(std::path::Path::new(name)));
+        }
+        assert!(!is_font(std::path::Path::new("font.txt")));
     }
 }

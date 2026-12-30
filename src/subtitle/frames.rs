@@ -26,6 +26,9 @@ pub struct FrameArgs {
     pub mode: Mode,
     video_path: Option<String>,
     ass_path: Option<String>,
+    /// Use fonts from this local directory when rendering ASS.
+    #[serde(default)]
+    fonts_dir: Option<String>,
     expected_revision: Option<String>,
     /// Sample up to six times on the subtitle timeline, in milliseconds.
     #[serde(default)]
@@ -164,6 +167,10 @@ pub fn render_frames(args: FrameArgs) -> Result<FrameReport> {
         .map(|e| Ok((ms(&e.start)?, ms(&e.end)?)))
         .collect::<Result<Vec<_>>>()?;
     let times = times(&args, &intervals)?;
+    if args.fonts_dir.is_some() && !overlay {
+        return Err(error("fonts_dir requires ASS rendering"));
+    }
+    let local_fonts = super::render::LocalFonts::new(args.fonts_dir.as_deref())?;
     let res = doc.as_ref().map(|d| play_res(&d.content)).transpose()?;
     let (w, h) = match video {
         Some(path) => super::render::dimensions(path)?,
@@ -208,7 +215,7 @@ pub fn render_frames(args: FrameArgs) -> Result<FrameReport> {
             .enumerate()
             .filter_map(|(i, &(s, e))| (s <= time && time < e).then_some(i + 1))
             .collect();
-        let mut pixels = super::render::render(
+        let mut pixels = local_fonts.render(
             video,
             if overlay {
                 doc.as_ref().map(|d| d.content.as_str())
@@ -291,5 +298,17 @@ mod tests {
         a.event_ids.clear();
         a.timestamps_ms = vec![5; 7];
         assert!(times(&a, &[]).is_err());
+    }
+
+    #[test]
+    fn accepts_optional_local_fonts_directory() {
+        let args: FrameArgs = serde_json::from_str(
+            r#"{"mode":"subtitles","timestamps_ms":[0],"fonts_dir":"C:\\fonts' & more"}"#,
+        )
+        .unwrap();
+        assert_eq!(args.fonts_dir.as_deref(), Some("C:\\fonts' & more"));
+        let args: FrameArgs =
+            serde_json::from_str(r#"{"mode":"subtitles","timestamps_ms":[0]}"#).unwrap();
+        assert!(args.fonts_dir.is_none());
     }
 }
