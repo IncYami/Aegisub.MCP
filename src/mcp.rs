@@ -200,6 +200,25 @@ fn default_language() -> String {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct InspectAssArgs {
+    path: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct UpdateAssArgs {
+    path: String,
+    expected_revision: String,
+    /// Set Script Info keys to ASS strings. Use null to remove an optional key.
+    #[serde(default)]
+    script_info: std::collections::BTreeMap<String, Option<String>>,
+    /// Apply actions in order. Use ASS column names and string values in fields.
+    #[serde(default)]
+    styles: Vec<subtitle::StyleChange>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct PrepareSubtitleArgs {
     source_path: String,
 }
@@ -544,6 +563,28 @@ impl SubtitleServer {
             }
             Err(error) => tool_result::<subtitle::PreparedSubtitleResult>(Err(error)),
         }
+    }
+
+    #[tool(
+        description = "Read Script Info, V4+ style definitions, style references and the current revision without registration or file changes."
+    )]
+    fn inspect_ass(&self, Parameters(args): Parameters<InspectAssArgs>) -> CallToolResult {
+        tool_result(subtitle::inspect_ass(&args.path))
+    }
+
+    #[tool(
+        description = "Update Script Info and global styles in one registered ASS file. Use the current revision. Create a style from an existing style, update fields, rename with event and reset references, or delete an unused style. The server saves the previous version. Resolution changes do not scale events or styles."
+    )]
+    fn update_ass(&self, Parameters(args): Parameters<UpdateAssArgs>) -> CallToolResult {
+        if let Err(message) = self.require_editable_file(&args.path) {
+            return tool_error(message);
+        }
+        tool_result(subtitle::update_ass(
+            &args.path,
+            &args.expected_revision,
+            &args.script_info,
+            &args.styles,
+        ))
     }
 
     #[tool(
@@ -928,7 +969,7 @@ impl ServerHandler for SubtitleServer {
                 "Use search_okf and validate_okf for the target language's OKF bundle. ",
                 "Before you edit an existing subtitle, call prepare_subtitle to back up and register the file. ",
                 "Check the current revision before each edit. Each edit saves the previous version. ",
-                "To start a new ASS file, call create_ass. Add events with create_ass_events or insert_events_from_source. ",
+                "Use inspect_ass and update_ass for script properties and global styles. To start a new ASS file, call create_ass. Add events with create_ass_events or insert_events_from_source. ",
                 "Preserve styles, layers, timing, and tags unless the user requests changes. ",
                 "Check ambiguous timing matches with diagnose_context. ",
                 "Use collect_fonts with dry_run true for read-only coverage checks. Copy fonts only when requested. ",

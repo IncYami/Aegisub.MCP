@@ -39,7 +39,7 @@ Read only the references that apply to the request.
 1. Identify the source subtitle, the destination, and the matching video cut when applicable.
 2. Check which MCP tools the session provides. Read all relevant pages from `list_events`.
 3. For ambiguous events, call `get_event` with `include_raw: true`.
-4. Check the script header and style definitions separately. If the server lacks a reader, inspect the local ASS file without writing to it. Follow each section's `Format:` declaration.
+4. Call `inspect_ass`. Check script properties, style definitions, missing or duplicate styles, malformed records, and reference counts.
 5. If a tool is unavailable, complete independent tasks and report the missing operation. Do not rewrite the ASS outside the server or insert override tags to simulate global changes.
 
 ## Apply authorized changes

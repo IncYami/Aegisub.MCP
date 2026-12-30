@@ -54,6 +54,6 @@ Before you change the color matrix, check the original video and reference color
 
 ## Server behavior
 
-`create_ass` accepts `title`, `play_res_x`, and `play_res_y`. Its base template matches layout to PlayRes and sets `YCbCr Matrix: None`. Compare the actual file with the requested settings. If the server cannot edit the header, list each pending key and its intended value.
+`create_ass` accepts `title`, `play_res_x`, and `play_res_y`. Its base template matches layout to PlayRes and sets `YCbCr Matrix: None`. Compare the `script_info` entries from `inspect_ass` with the requested settings. Send changed keys in `update_ass.script_info`. Use string values, including `"0"` for `WrapStyle`. Use `null` to remove an obsolete credit. Verify both axes after a resolution change.
 
 For compatibility details, see the [libass ASS format guide](https://github.com/libass/libass/wiki/ASS-File-Format-Guide) and [Aegisub script properties](https://aegisub.org/docs/latest/properties/).

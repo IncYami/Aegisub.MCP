@@ -38,7 +38,7 @@ Avoid separate styles for each sign. Use local override tags for individual visu
 ## Migration
 
 1. Inspect style definitions, event assignments, and resets such as `\r` and `\rName`. A base style change can affect position, font, or color even with local overrides.
-2. Verify the destination style and its settings in `[V4+ Styles]`. The base `create_ass` template defines only `Default`. If the server cannot add a missing style, defer the dependent assignments. Report the missing definition.
+2. Verify the destination style and its settings in `[V4+ Styles]`. The base `create_ass` template defines only `Default`. To add a style, use `update_ass` with `action: "create"`. Choose `based_on` and supply only changed `fields`. To edit an existing definition, use `action: "update"`.
 3. For assignment changes, send only `id` and `style` in each `update_ass_events` patch. Do not send `Text`. An event assignment cannot create a style definition.
-4. Check resets, comments, and automation templates before you remove or rename a style. Preserve any style with unresolved dependencies.
+4. Check resets, comments, and automation templates before you remove or rename a style. Use `rename` with `new_name` to update the definition, event assignments, and named resets together. Use `delete` only for unused styles. Keep `Default`. Check external automation separately.
 5. Compare representative frames for dialogue, overlaps, songs, and signs. Report any visual checks that remain open.

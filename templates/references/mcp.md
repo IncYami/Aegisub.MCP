@@ -25,7 +25,7 @@ For terminology and recurring decisions, follow [Project Knowledge](knowledge.md
 - Search visible text with `query`. For a regular expression, also set `query_regex: true`.
 - Call `get_event` with a one-based `id`. For ASS, count only `Dialogue:` records in file order.
   Use `include_metadata: true` for ASS `metadata` fields. Check `layer`, `name`, `margin_l`, `margin_r`, `margin_v`, and `effect`.
-  Use `include_raw: true` for the original text field. Read missing header, style, or event fields from the file without writing.
+  Use `include_raw: true` for the original text field. Use `inspect_ass` for Script Info, global styles, and reference counts.
 - For supporting tracks, follow [Compare subtitle tracks](context.md) before you interpret matches.
 - For an incremental check, supply both `changed_since_path` and `changed_since_revision` to `list_events`.
   Use a saved baseline with reliable positional correspondence. Inspect adjacent events separately.
@@ -49,7 +49,8 @@ For terminology and recurring decisions, follow [Project Knowledge](knowledge.md
 | Replace visible text | Use `replace_text` with `id` and `visible_text`. For an atomic batch, send unique IDs in `replace_text_batch.edits`. |
 | Check repeated wording | Use `list_text_groups`. Inspect all members across styles, speakers, and scenes. |
 | Apply one translation to a complete group | Use `replace_text_group` only when every member is in scope and needs identical wording. Require `automatic_apply: true`. Refresh groups after edits. |
-| Change ASS fields or tags | Use `update_ass_events` with selected fields. Supply the complete text field for `raw_text`. |
+| Change script properties or global styles | Use `update_ass` with `expected_revision`. Check the saved revision with `inspect_ass`. |
+| Change ASS event fields or tags | Use `update_ass_events` with selected fields. Supply the complete text field for `raw_text`. |
 | Change ASS timing | Review `analyze_timing` proposals. Send only approved patches to `apply_timing`. |
 | Change ASS structure | Use `create_ass_events`, `insert_events_from_source`, `move_ass_event`, or `delete_ass_events` only within the authorized task. Refresh IDs immediately. |
 

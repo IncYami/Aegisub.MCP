@@ -80,6 +80,8 @@ Before committing Rust changes, run `nix-shell --run 'cargo fmt && cargo clippy 
 - `collect_fonts`: inspect fonts used by an ASS subtitle and copy their installed files. Pass `ass_path` and optionally `destination_path`. By default, it creates a `fonts/` directory beside the ASS. It reads style fonts and inline `\\fn`, `\\b`, and `\\i` overrides, checks glyph coverage with DirectWrite on Windows or Fontconfig on other platforms, and reports missing fonts, glyphs, or requested bold/italic faces in structured warnings. It copies each selected TTF, OTF, TTC, or OTC file unchanged, including variable fonts and collections. Files use organized names such as `Lato-Bold.ttf` or `Inter-Variable.ttf`. Existing files are never overwritten; a content hash is added to the name if a different file already uses it.
 - `insert_events_from_source`: insert source events into an ASS working file. Pass `destination_path`, its current `expected_revision`, `source_path`, and one or more `source_ids`. The source may be ASS, SRT, or WebVTT. The source is never changed; all requested events are inserted together or none are inserted.
 - `create_ass_events`: create Dialogue events directly in an editable ASS working file. Pass `destination_path`, its current `expected_revision`, and an `events` array. Each event requires `start` and `end` in `h:mm:ss.cc` form plus raw ASS `text`; optional `style` defaults to `Default`, with optional `layer`, `name`, `margin_l`, `margin_r`, `margin_v`, and `effect`. The destination Events `Format:` line controls field order. All entries are validated before any write, and text may include commas, `\\N`, `\\h`, and override tags.
+- [`inspect_ass`](#ass-properties-and-styles) reads script properties, global styles, and reference counts without registration.
+- [`update_ass`](#ass-properties-and-styles) changes script properties and global styles in one registered ASS file.
 - `update_ass_events`: atomically update existing ASS event timing, style, layer, name, margins, effect, or complete raw Text field. Supply `path`, `expected_revision`, and `patches` with event IDs and only the fields to change. Raw Text edits can add or change override tags; escape counts remain protected unless `allow_escape_changes` is set on a patch. Returns exact field changes and an autosave path.
 - `delete_ass_events`: remove ASS Dialogue IDs atomically. IDs after the removal are assigned by the new file order.
 - `move_ass_event`: move one ASS Dialogue before another ID, or to the end if `before_id` is omitted. Non-Dialogue lines remain in place. Fetch IDs again after a move.
@@ -125,6 +127,31 @@ Style: Default,Lato,80,&H00F8F8F8,&H000000FF,&H00000000,&H96000000,-1,0,0,0,100,
 This gives near-white bold text, a black 3.75-pixel outline, a partially transparent black shadow offset by 2.25 pixels, bottom-center alignment, and 120/120/60 margins. Font size, outline, shadow, and margins scale with script resolution; `font_name` and `font_size` can be overridden during creation. `Outline` and `Shadow` remain decimal values in the generated file. The script declares `ScaledBorderAndShadow: yes` and `YCbCr Matrix: None`; adjust the matrix when the video's color matrix is known.
 
 Lato is the default for the translated subtitle. It is available from [Google Fonts](https://fonts.google.com/specimen/Lato) under the SIL Open Font License. Its [published character sets](https://github.com/google/fonts/blob/main/ofl/lato/METADATA.pb) cover Latin, Greek, and Cyrillic, but not Japanese. Japanese text imported during translation may be shown through the renderer's installed CJK font fallback, such as [Noto Sans CJK JP](https://github.com/notofonts/noto-cjk); this depends on the viewer's fonts and is not encoded as a second style in the ASS. Install Lato for predictable final rendering and a CJK font if you need to preview untranslated Japanese cues. Use `font_name` to choose a different primary font for another target language. Creating the ASS does not download or embed font files.
+
+## ASS properties and styles
+
+Call `inspect_ass` with `path`. Check `script_info`, `styles`, `dependencies`, `malformed`, `missing_styles`, and `duplicate_styles`.
+Use UTF-8 ASS files with LF or CRLF line endings. For edits, use one Script Info section and one V4+ Styles section.
+
+Register the file with `prepare_subtitle` or use a file from `create_ass`. Send the current revision to `update_ass`.
+
+```json
+{
+  "path": "episode.ass",
+  "expected_revision": "<current revision>",
+  "script_info": {"Title": "Episode 01", "WrapStyle": "0", "YCbCr Matrix": "TV.709"},
+  "styles": [
+    {"action": "update", "name": "Default", "fields": {"Fontname": "Lato", "Fontsize": "80"}},
+    {"action": "create", "name": "Sign", "based_on": "Default", "fields": {"Alignment": "8"}}
+  ]
+}
+```
+
+Use ASS strings for values. Set an optional property to `null` to remove it. Resolution changes do not rescale events or styles.
+Actions run in order. If you omit `based_on`, the server copies `Default`.
+Use `rename` with `name` and `new_name` to update Dialogue, Comment, and named override resets together.
+Use `delete` with `name` only for unused styles. Keep `Default`. Check external automation separately.
+Invalid actions reject the batch. A successful batch returns the new revision and one autosave path.
 
 ## Initialize a project
 

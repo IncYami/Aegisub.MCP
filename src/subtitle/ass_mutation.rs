@@ -88,7 +88,7 @@ pub struct AssRestoreResult {
     autosave_path: String,
 }
 
-fn destination(path: &str) -> Result<PathBuf> {
+pub(super) fn destination(path: &str) -> Result<PathBuf> {
     let path = fs::canonicalize(path).map_err(|e| error(format!("Cannot resolve ASS: {e}")))?;
     if path
         .components()
