@@ -380,6 +380,10 @@ Supply a trusted folder with up to 256 regular TTF, OTF, TTC, or OTC files total
 The renderer stages these files temporarily. It skips subfolders. It does not install fonts or change system font discovery.
 Check the composite for font substitutions. An available folder does not guarantee a matching face.
 
+Only signs reserve space for other signs. The default styles are `SIGN`, `SIGNS`, `TS`, and `Typesetting` (case-insensitive).
+For other sign styles, supply their exact names in `sign_styles`. Never include dialogue or song styles.
+Keep dialogue visible in the composite. A temporary dialogue overlap alone does not justify moving, shrinking, or retiming an event.
+
 - Set `collision_padding` in PlayRes units for the minimum gap between rendered bounds. The default is zero.
 - Use `allow_overlap_ids` only for confirmed intentional layers, such as the sign's own mask. Refresh IDs after structural edits.
 - Use `inspect` with a target to identify conflicts in `overlaps`. The check uses isolated bounding boxes, including outlines and shadows.
@@ -388,7 +392,7 @@ Check the composite for font substitutions. An available folder does not guarant
 - Check masks separately. Batch mask analysis does not check text placement.
 - Render the full composition at entry, midpoint, exit, and near other event boundaries. Check automatic stacking and motion between samples.
 
-The analyzer checks each shared interval at its midpoint. Animated events also use samples near both ends.
+The analyzer checks each shared sign interval at its midpoint. Animated events also use samples near both ends.
 If the request exceeds 96 collision samples, the analyzer stops without a proposal.
 
 ### Detect sign regions locally

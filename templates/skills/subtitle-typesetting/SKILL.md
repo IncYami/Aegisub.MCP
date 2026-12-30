@@ -48,7 +48,8 @@ For new signs, use [local detection and fitting](references/files.md#fit-a-new-s
 ## Verify and deliver
 
 For visual QC, check the rendered text at entry, during motion, and at exit on the matching video.
-Check contrast, clipping, masks, collisions with dialogue, and font substitutions. Prefer the simplest readable composition.
+Check contrast, clipping, masks, collisions between signs, and font substitutions.
+Keep dialogue visible for context. Do not move or shrink signs to avoid temporary dialogue overlaps. Leave dialogue intact.
 When only a still or a neutral background is available, identify what remains unverified.
 
 Follow [Verification](references/verification.md) after each batch. Check the exact file changes separately from the rendered appearance. Recheck any frame that an edit invalidates.

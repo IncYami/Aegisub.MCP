@@ -17,11 +17,19 @@ pub(super) fn animated(raw: &str) -> bool {
         .any(|tag| raw.contains(tag))
 }
 
+fn is_sign(style: &str, extra: &[String]) -> bool {
+    ["SIGN", "SIGNS", "TS", "Typesetting"]
+        .into_iter()
+        .chain(extra.iter().map(String::as_str))
+        .any(|name| !name.trim().is_empty() && style.trim().eq_ignore_ascii_case(name.trim()))
+}
+
 pub(super) fn sample(
     doc: &Document,
     selected: usize,
     interval: (u64, u64),
     allowed: &[usize],
+    extra_styles: &[String],
     moving: bool,
     draw: &impl Fn(usize, &str, u64) -> Result<RgbaImage>,
 ) -> Result<Vec<Obstacle>> {
@@ -33,10 +41,17 @@ pub(super) fn sample(
             "Use existing IDs other than the selected event in allow_overlap_ids",
         ));
     }
+    // A time overlap or a positioning tag alone cannot identify a sign.
+    if !is_sign(&doc.events[selected - 1].style, extra_styles) {
+        return Ok(vec![]);
+    }
     let mut result = vec![];
     let mut count = 0;
     for event in &doc.events {
-        if event.id == selected || allowed.contains(&event.id) {
+        if event.id == selected
+            || !is_sign(&event.style, extra_styles)
+            || allowed.contains(&event.id)
+        {
             continue;
         }
         let a = frames::ms(&event.start)?.max(interval.0);
@@ -159,14 +174,14 @@ mod tests {
         let file = tmp.path().join("layers.ass");
         let mut data = String::from("[Events]\nFormat: Start, End, Style, Text\n");
         for _ in 0..14 {
-            data.push_str("Dialogue: 0:00:00.00,0:00:01.00,Default,Single\n");
+            data.push_str("Dialogue: 0:00:00.00,0:00:01.00,SIGN,Single\n");
         }
-        data.push_str("Dialogue: 0:00:00.80,0:00:02.00,Default,{\\move(1,1,3,3)}Late\n");
+        data.push_str("Dialogue: 0:00:00.80,0:00:02.00,Signs,{\\move(1,1,3,3)}Late\n");
         std::fs::write(&file, data).unwrap();
         let doc = Document::open(&file).unwrap();
         let draw =
             |_: usize, _: &str, _: u64| Ok(RgbaImage::from_pixel(2, 2, image::Rgba([255; 4])));
-        let samples = sample(&doc, 1, (0, 1000), &[], false, &draw).unwrap();
+        let samples = sample(&doc, 1, (0, 1000), &[], &[], false, &draw).unwrap();
         assert_eq!(samples.len(), 16);
         assert_eq!(
             samples
@@ -176,7 +191,42 @@ mod tests {
                 .collect::<Vec<_>>(),
             [820, 900, 979]
         );
-        assert!(sample(&doc, 1, (0, 1000), &[1], false, &draw).is_err());
+        assert!(sample(&doc, 1, (0, 1000), &[1], &[], false, &draw).is_err());
+    }
+    #[test]
+    fn only_sign_styles_reserve_space_in_either_direction() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("styles.ass");
+        let mut data = String::from("[Events]\nFormat: Start, End, Style, Text\n");
+        for style in [
+            "Sign",
+            "SIGNS",
+            "ts",
+            "Typesetting",
+            "Default",
+            "OP",
+            "ED",
+            "Dialogue",
+            "Labels",
+        ] {
+            data.push_str(&format!(
+                "Dialogue: 0:00:00.00,0:00:01.00,{style},{{\\pos(4,4)}}Line\n"
+            ));
+        }
+        std::fs::write(&file, data).unwrap();
+        let doc = Document::open(&file).unwrap();
+        let ids = |selected, extra: &[String]| {
+            sample(&doc, selected, (0, 1000), &[], extra, false, &|_, _, _| {
+                Ok(RgbaImage::from_pixel(2, 2, image::Rgba([255; 4])))
+            })
+            .unwrap()
+            .into_iter()
+            .map(|o| o.id)
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(1, &[]), [2, 3, 4]);
+        assert!(ids(5, &[]).is_empty());
+        assert_eq!(ids(1, &["Labels".into()]), [2, 3, 4, 9]);
     }
     #[test]
     fn moves_only_inside_the_target_and_respects_padding() {

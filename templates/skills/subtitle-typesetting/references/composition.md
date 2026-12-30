@@ -51,7 +51,7 @@ Example of a centered static label in a 1920×1080 script. The sample assumes th
 - If the project permits a new `\N`, choose a natural boundary. Keep related words together and preserve reading order. A line break can change the height and position of the entire block.
 - For messages and lists, align repeated rows and columns. Keep deliberate differences between headings, body text, and small labels.
 - For credits and lyrics, check concurrent names, artwork, translated lines, and original-language tracks. Preserve their hierarchy. Keep titles consistent across the series when a project convention exists.
-- For dialogue collisions, adjust only the element in scope. Try an unobstructed location or local alignment before covering a face, a clue, or another line.
+- Prevent collisions between signs only. Keep dialogue and songs out of automatic spacing. Report serious readability issues without changing unrelated events.
 - If the translated text still cannot fit legibly, report the available area and the offending text. Leave wording changes to review.
 
 Check the result at normal playback size. A close visual match can still be too difficult to read.

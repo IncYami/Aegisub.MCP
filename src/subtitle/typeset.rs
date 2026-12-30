@@ -26,7 +26,10 @@ pub struct TypesettingArgs {
     pub ass_path: String,
     /// Optional directory of trusted local fonts. Use the same directory for previews.
     pub fonts_dir: Option<String>,
-    /// Minimum gap between rendered bounds in PlayRes units. Default: 0.
+    /// Additional sign style names. Defaults include SIGN, SIGNS, TS and Typesetting.
+    #[serde(default)]
+    pub sign_styles: Vec<String>,
+    /// Minimum gap between signs in PlayRes units. Default: 0.
     #[serde(default)]
     pub collision_padding: u32,
     /// Exclude only intentional overlaps, such as the selected sign's own mask.
@@ -479,6 +482,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         event.id,
         (start, end),
         &args.allow_overlap_ids,
+        &args.sign_styles,
         motion.is_some(),
         &draw,
     )?;
@@ -733,6 +737,7 @@ mod tests {
             fonts_dir: None,
             collision_padding: 0,
             allow_overlap_ids: vec![],
+            sign_styles: vec![],
             expected_revision: revision.clone(),
             event_id: 1,
             mode: TypesettingMode::Create,
@@ -794,13 +799,25 @@ mod tests {
         )
         .unwrap();
         let mut script = std::fs::read_to_string(&path).unwrap();
-        script.push_str("Dialogue: 1,0:00:00.00,0:00:01.00,Default,,0,0,0,,Exit\n");
+        let events = script.find("[Events]").unwrap();
+        for style in ["SIGN", "SIGNS", "TS", "Typesetting"] {
+            script.insert_str(events,&format!("Style: {style},Arial,24,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\n"));
+        }
+        script.push_str("Dialogue: 1,0:00:00.00,0:00:01.00,SIGN,,0,0,0,,Exit\n");
         script.push_str(
-            "Dialogue: 2,0:00:00.80,0:00:01.20,Default,,0,0,0,,{\\an5\\pos(160,90)}BLOCK\n",
+            "Dialogue: 2,0:00:00.80,0:00:01.20,SIGNS,,0,0,0,,{\\an5\\pos(160,90)}BLOCK\n",
         );
         script.push_str(
-            "Dialogue: 1,0:00:01.00,0:00:02.00,Default,,0,0,0,,{\\an5\\pos(160,90)}AFTER\n",
+            "Dialogue: 2,0:00:00.80,0:00:01.20,TS,,0,0,0,,{\\an5\\pos(160,90)}ALSO BLOCK\n",
         );
+        script.push_str(
+            "Dialogue: 2,0:00:00.80,0:00:01.20,Typesetting,,0,0,0,,{\\an5\\pos(160,90)}ALSO BLOCK\n",
+        );
+        script.push_str(
+            "Dialogue: 2,0:00:00.80,0:00:01.20,Default,,0,0,0,,{\\an5\\pos(160,90)}SPEECH\n",
+        );
+        script
+            .push_str("Dialogue: 1,0:00:01.00,0:00:02.00,SIGN,,0,0,0,,{\\an5\\pos(160,90)}AFTER\n");
         std::fs::write(&path, &script).unwrap();
         let analyze = |height, allowed: Vec<usize>| {
             analyze_typesetting(serde_json::from_value(serde_json::json!({
@@ -811,12 +828,12 @@ mod tests {
         };
         let blocked = analyze(32, vec![]);
         assert!(!blocked.fits && blocked.proposal.is_none());
-        assert_eq!(blocked.overlaps, [2]);
+        assert_eq!(blocked.overlaps, [2, 3, 4]);
         let shifted = analyze(140, vec![]);
         assert!(shifted.fits && shifted.overlaps.is_empty());
         assert!(!shifted.proposal.unwrap().raw_text.contains(r"\pos(160,90)"));
         assert!(
-            analyze(32, vec![2])
+            analyze(32, vec![2, 3, 4])
                 .proposal
                 .unwrap()
                 .raw_text
