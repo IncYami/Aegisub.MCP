@@ -588,7 +588,7 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Measure one ASS sign. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Inspect candidates before selecting region_id. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
+        description = "Measure one ASS sign. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Inspect candidates before selecting region_id. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
     )]
     fn analyze_typesetting(
         &self,

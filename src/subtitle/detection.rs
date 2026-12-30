@@ -9,15 +9,15 @@ pub struct Detection {
     pub selected_id: Option<usize>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Sign {
-    id: usize,
+    pub(super) id: usize,
     pub target: TargetRect,
-    angle_clockwise_deg: f64,
-    score: f64,
-    foreground_rgb: String,
-    background_rgb: String,
-    contrast: f64,
+    pub(super) angle_clockwise_deg: f64,
+    pub(super) score: f64,
+    pub(super) foreground_rgb: String,
+    pub(super) background_rgb: String,
+    pub(super) contrast: f64,
     pub ass_tags: String,
 }
 
@@ -126,7 +126,7 @@ fn refine(frame: &image::RgbaImage, mut r: regions::Region, color: [u8; 3]) -> r
     r
 }
 
-fn signs(frame: &image::RgbaImage, size: (u32, u32)) -> Vec<Sign> {
+pub(super) fn signs(frame: &image::RgbaImage, size: (u32, u32)) -> Vec<Sign> {
     let canvas = [frame.width(), frame.height()];
     let mut output = Vec::new();
     let mut rows = regions::detect(frame);
@@ -181,7 +181,7 @@ pub(super) fn detect(
     offset: i64,
     size: (u32, u32),
     id: Option<usize>,
-) -> Result<Detection> {
+) -> Result<(Detection, image::RgbaImage)> {
     let video_time_ms = time
         .checked_add_signed(offset)
         .filter(|n| *n <= 2_147_483_647)
@@ -195,12 +195,15 @@ pub(super) fn detect(
     let frame = render::render(Some(video), None, time, offset, canvas[0], canvas[1])?;
     let candidates = signs(&frame, size);
     let selected_id = select(&candidates, id)?;
-    Ok(Detection {
-        video_time_ms,
-        canvas,
-        candidates,
-        selected_id,
-    })
+    Ok((
+        Detection {
+            video_time_ms,
+            canvas,
+            candidates,
+            selected_id,
+        },
+        frame,
+    ))
 }
 
 fn select(signs: &[Sign], id: Option<usize>) -> Result<Option<usize>> {

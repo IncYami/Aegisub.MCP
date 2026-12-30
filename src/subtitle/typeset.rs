@@ -29,6 +29,9 @@ pub struct TypesettingArgs {
     /// Use a known rectangle in PlayRes units or supply video_path for detection.
     pub target: Option<TargetRect>,
     pub video_path: Option<String>,
+    /// Track one sign across seven video samples. Use only with create or inspect.
+    #[serde(default)]
+    pub track_motion: bool,
     /// Optional 1-based candidate ID from the same video and sample.
     pub region_id: Option<usize>,
     /// Sample within the event on the subtitle timeline. Defaults to the midpoint.
@@ -68,6 +71,8 @@ pub struct TypesettingResult {
     pub target: Option<TargetRect>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detection: Option<super::detection::Detection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub motion: Option<super::motion::Report>,
     pub bounds: Option<PixelRect>,
     pub fits: bool,
     pub sample_ms: u64,
@@ -174,6 +179,26 @@ fn candidate(
     Ok((format!("{{{tags}"), "\\fs", format!("}}{text}"), None))
 }
 
+fn largest<T>(
+    mut lo: u32,
+    mut hi: u32,
+    mut trial: impl FnMut(u32) -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    let mut best = None;
+    while lo <= hi {
+        let mid = lo + (hi - lo) / 2;
+        if let Some(value) = trial(mid)? {
+            best = Some(value);
+            lo = mid + 1;
+        } else if mid == 0 {
+            break;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    Ok(best)
+}
+
 pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     let path = Path::new(&args.ass_path);
     if !path
@@ -224,13 +249,19 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             "Create requires plain text. Preserve existing compositions",
         ));
     }
-    let detection = args
+    if args.track_motion && (args.video_path.is_none() || args.min_scale_x.is_some()) {
+        return Err(error(
+            "Tracking requires video_path and cannot use min_scale_x",
+        ));
+    }
+    let detected = args
         .video_path
         .as_deref()
         .map(|video| {
             super::detection::detect(video, sample_ms, args.offset_ms, size, args.region_id)
         })
         .transpose()?;
+    let (detection, frame) = detected.unzip();
     let selected = detection.as_ref().and_then(|d| d.selected());
     let Some(t) = args.target.as_ref().or_else(|| selected.map(|s| &s.target)) else {
         if Document::open(path)?.revision != doc.revision {
@@ -246,6 +277,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             event_id: event.id,
             mode: args.mode,
             target: None,
+            motion: None,
             detection,
             fits: false,
             clipping_risk: false,
@@ -263,6 +295,25 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     {
         return Err(error("Target must fit inside PlayRes"));
     }
+    let motion = if args.track_motion {
+        let (Some(video), Some(first), Some(frame)) =
+            (args.video_path.as_deref(), selected, frame.as_ref())
+        else {
+            return Err(error("Select a video region to track"));
+        };
+        Some(super::motion::track(
+            video,
+            args.offset_ms,
+            size,
+            (start, end),
+            sample_ms,
+            first,
+            frame,
+        )?)
+    } else {
+        None
+    };
+    drop(frame);
     let draw = |id, raw: &str, time| {
         super::render::render(
             None,
@@ -297,10 +348,15 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             .ok_or_else(|| error("Missing event style"))?;
         let (mut prefix, tag, suffix, original) = candidate(&event.raw_text, t, args.mode)?;
         if let Some(sign) = selected {
-            prefix.push_str(&sign.ass_tags);
+            if let Some(track) = &motion {
+                let color = sign.ass_tags.split("\\frz").next().unwrap_or_default();
+                prefix = format!("{{\\an5\\q2{color}{}", track.tags);
+            } else {
+                prefix.push_str(&sign.ass_tags);
+            }
             warnings.push("The source lettering remains visible. Check the composite before applying this proposal.".into());
         }
-        let mut lo = args.min_font_size.unwrap_or((size.1 / 45).max(8));
+        let lo = args.min_font_size.unwrap_or((size.1 / 45).max(8));
         let mut hi = args.max_font_size.unwrap_or((t.height * 2).min(512));
         if lo == 0 || lo > 1024 || hi > 1024 || args.max_font_size.is_some() && lo > hi {
             return Err(error("Use font sizes from 1 to 1024 in ascending order"));
@@ -320,14 +376,13 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             hi = hi.min(prior);
         }
         if !adapt || !bounds.as_ref().is_some_and(fits) {
-            let mut best = None;
             let minimum = lo;
-            let mut try_fit = |font_size: u32, scale_x: Option<u32>| -> Result<bool> {
+            let trial = |font_size: u32, scale_x: Option<u32>| -> Result<Option<_>> {
                 let scale = scale_x.map(|x| format!("\\fscx{x}")).unwrap_or_default();
                 let raw_text = format!("{prefix}{tag}{font_size}{scale}{suffix}");
                 let image = draw(event.id, &raw_text, sample_ms)?;
-                if let Some(b) = alpha_bounds(&image).filter(fits) {
-                    best = Some((
+                Ok(alpha_bounds(&image).filter(fits).map(|b| {
+                    (
                         TypesettingProposal {
                             id: event.id,
                             raw_text,
@@ -336,31 +391,47 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
                         },
                         b,
                         image,
-                    ));
-                    return Ok(true);
-                }
-                Ok(false)
+                    )
+                }))
             };
-            let mut found = false;
-            while lo <= hi {
-                let mid = lo + (hi - lo) / 2;
-                if try_fit(mid, None)? {
-                    found = true;
-                    lo = mid + 1;
-                } else {
-                    hi = mid - 1;
-                }
+            let mut best = largest(lo, hi, |n| trial(n, None))?;
+            if best.is_none()
+                && let Some(left) = args.min_scale_x
+            {
+                best = largest(left, 99, |n| trial(minimum, Some(n)))?;
             }
-            if !found && let Some(mut left) = args.min_scale_x {
-                let mut right = 99;
-                while left <= right {
-                    let mid = left + (right - left) / 2;
-                    if try_fit(minimum, Some(mid))? {
-                        left = mid + 1;
-                    } else {
-                        right = mid - 1;
+            // Test the other samples only for the winning size. If it fails,
+            // repeat the search below that size with all samples enabled.
+            if let Some(track) = &motion
+                && let Some(initial) = best.take()
+            {
+                let valid = |raw: &str| -> Result<bool> {
+                    for sample in &track.samples {
+                        if sample.time_ms == sample_ms {
+                            continue;
+                        }
+                        let check = draw(event.id, raw, sample.time_ms)?;
+                        if !alpha_bounds(&check)
+                            .is_some_and(|b| within(&b, &sample.target) && !edge(&b, size))
+                        {
+                            return Ok(false);
+                        }
                     }
-                }
+                    Ok(true)
+                };
+                best = if valid(&initial.0.raw_text)? {
+                    Some(initial)
+                } else {
+                    largest(minimum, initial.0.font_size - 1, |n| {
+                        let fit = trial(n, None)?;
+                        if let Some((p, _, _)) = &fit
+                            && !valid(&p.raw_text)?
+                        {
+                            return Ok(None);
+                        }
+                        Ok(fit)
+                    })?
+                };
             }
             if let Some((p, b, img)) = best {
                 proposal = Some(p);
@@ -390,8 +461,11 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         checked += 1;
         let time = a + (b - a) / 2;
         let mask = draw(other.id, &other.raw_text, time)?;
-        let selected = if time != sample_ms && proposal.is_none() {
-            Some(draw(event.id, &event.raw_text, time)?)
+        let selected = if time != sample_ms && (proposal.is_none() || motion.is_some()) {
+            let raw = proposal
+                .as_ref()
+                .map_or(event.raw_text.as_str(), |p| p.raw_text.as_str());
+            Some(draw(event.id, raw, time)?)
         } else {
             None
         };
@@ -419,7 +493,11 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         event_id: event.id,
         mode: args.mode,
         target: Some(t.clone()),
-        fits: bounds.as_ref().is_some_and(fits),
+        fits: bounds.as_ref().is_some_and(fits)
+            && (motion.is_none()
+                || matches!(args.mode, TypesettingMode::Inspect)
+                || proposal.is_some()),
+        motion,
         clipping_risk: bounds.as_ref().is_none_or(|b| edge(b, size)),
         detection,
         sample_ms,
@@ -467,6 +545,7 @@ mod tests {
             event_id: 1,
             mode: TypesettingMode::Create,
             video_path: None,
+            track_motion: false,
             region_id: None,
             offset_ms: 0,
             sample_ms: None,

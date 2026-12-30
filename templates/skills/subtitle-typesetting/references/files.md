@@ -29,6 +29,14 @@ For an inspection or proposal, stop before registration. Return the observed fac
 5. Only for an explicit resize, use `adapt` on a simple positioned sign. Preserve existing designs during translation.
 6. For an authorized change, pass only the proposed `id` and `raw_text` to `update_ass_events`. Verify the saved composite.
 
+## Track a new moving sign
+
+- For one shot between 250 ms and 15 seconds, set `track_motion: true` with `video_path`. Omit `target` and `min_scale_x`.
+- Inspect the region first. Use the same sample, offset and region for `create`. Keep approved wording and timing.
+- Check the seven targets in `motion.samples`. Use `\move` for linear travel and `\t` for rotation or uniform zoom.
+- If tracking fails, check cuts, occlusions and competing regions. Never force a match or split the event without authorization.
+- Render the approved edit again. Check the full interval when possible. Never apply tracking during translation alone.
+
 ## Protect the working file
 
 - If the master must remain intact, make a complete working copy at an unused destination. Importing events alone does not preserve style definitions.

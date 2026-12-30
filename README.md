@@ -396,7 +396,33 @@ For `adapt`, supply a confirmed manual rectangle. Retain master compositions dur
 
 Use this detector for static, high-contrast, near-horizontal lettering. Patterns can look like letters.
 Vertical text, perspective, fragmented glyphs, and textured backgrounds can cause errors.
-The tool does not recognize words, erase original lettering, or track motion.
+The tool does not recognize words or erase original lettering.
+
+### Track a moving sign
+
+For a new sign in one shot, set `track_motion: true` with `video_path`. Use an event from 250 ms to 15 seconds.
+Start with `inspect` to identify the region. Use `create` only for plain approved text. Omit `min_scale_x` and `target`.
+Keep the same video, offset, sample and selected region when you request a proposal.
+
+```json
+{
+  "ass_path": "episode.ass",
+  "expected_revision": "<current revision>",
+  "event_id": 12,
+  "video_path": "episode.mkv",
+  "mode": "create",
+  "track_motion": true
+}
+```
+
+The tracker matches detected regions in both directions from the reference frame. It samples seven times within the event.
+It estimates linear displacement, rotation and uniform zoom. Stationary signs use `\pos`. Moving signs use `\move`.
+A change in tilt or scale uses one `\t` with event-relative times.
+The `motion` report lists sample times and rectangles. `max_error_px` gives the largest per-axis position residual in script pixels.
+A proposal must fit at all seven samples. The ordinary `bounds` field describes the reference sample.
+Tracking stops for suspected cuts, lost or ambiguous matches, or inconsistent trajectories. Check the source before changing the interval.
+No operation splits events or writes the proposal. Apply approved changes with `update_ass_events`.
+Sampling can miss brief changes between frames. Review the saved composite at playback speed, especially for variable frame rates.
 Bounds and fit describe the proposal when present. Overlap checks sample isolated masks at the midpoint of each shared interval, up to 12 other events.
 Check warnings and the full composite before delivery. Only apply approved `id` and `raw_text` through `update_ass_events`. Render the new revision again.
 
