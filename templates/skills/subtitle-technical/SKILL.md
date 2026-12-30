@@ -10,6 +10,9 @@ Work directly on the ASS file. No earlier localization stage, translation script
 After each authorized batch, update the [episode Journal](../../references/journal.md). Record significant timing exceptions and unresolved technical limits.
 After retiming or reordering, verify affected locators. Leave files intact during audits and previews.
 
+Consult [Project Knowledge](../../references/knowledge.md) only for applicable technical exceptions, such as a recurring sign style.
+Record proposed exceptions in the Journal during production.
+
 Follow the project's rules for the master subtitle, event order, timing, and delivery. Keep protected sources intact. Technical preparation does not authorize publication.
 
 ## Select the scope

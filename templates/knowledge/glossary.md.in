@@ -1,0 +1,12 @@
+---
+type: Subtitle Glossary
+---
+
+# Glossary — {{target_language}}
+
+<!-- Add one row per attested source form. Use the source language tag.
+Keep short forms, full forms, romanizations, and distinct inflections separate.
+Specify a sense or speaker in Usage when the same form has multiple meanings. -->
+
+| Source language | Source form | {{target_language}} | Scope | Usage | Evidence |
+| --- | --- | --- | --- | --- | --- |

@@ -8,10 +8,10 @@ fn collect(dir: &Path, files: &mut Vec<String>) -> io::Result<()> {
         if kind.is_dir() {
             collect(&path, files)?;
         } else if kind.is_file()
-            && matches!(
+            && (matches!(
                 path.extension().and_then(|s| s.to_str()),
                 Some("md" | "yaml")
-            )
+            ) || path.to_string_lossy().ends_with(".md.in"))
         {
             let relative = path.strip_prefix("templates").unwrap();
             files.push(
@@ -31,6 +31,7 @@ fn main() -> io::Result<()> {
     collect(Path::new("templates/skills"), &mut files)?;
     collect(Path::new("templates/languages"), &mut files)?;
     collect(Path::new("templates/references"), &mut files)?;
+    collect(Path::new("templates/knowledge"), &mut files)?;
     files.sort();
     let mut table = String::from("&[\n");
     for name in files {

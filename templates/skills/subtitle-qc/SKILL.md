@@ -7,6 +7,9 @@ description: Run final quality control on anime subtitles, selected scenes, or a
 
 Follow the [episode Journal](../../references/journal.md) for authorized production changes. Audits, read-only checks, and previews do not write to the journal.
 
+Check the delivered wording against applicable [Project Knowledge](../../references/knowledge.md).
+Report conflicts without changing permanent entries.
+
 Evaluate the actual delivery candidate. Accept subtitles from any team. No previous skill or specific source language is required.
 
 ## Select the scope and mode

@@ -6,6 +6,9 @@ Update the Journal in place after each completed batch. Preserve prior approvals
 
 ## Record review outcomes
 
+Before promoting a recurring choice, check the [Project Knowledge guide](../../../references/knowledge.md).
+Link the Journal decision to the approved entry. Keep one-time choices in this Journal.
+
 Update production status with the exact reviewed scope. Keep semantic and editorial coverage separate. Record the verified revision when available. Do not mark unchecked passages complete.
 
 For each significant editorial choice, update its `D` entry with the final wording and reason. Record new candidates when source evidence supports them. Do not replace an earlier decision without recording the reversal.

@@ -3,9 +3,22 @@
 ## Project settings
 
 - Use `{{target_language}}` as the default target language. Follow its [editorial profile](.agents/languages/{{target_language}}.md).
-- Keep series-specific decisions here or link to the project's existing records. Keep the shared skills reusable.
+- Record delivery requirements here. Keep the shared skills reusable.
 - Record approved source priorities for dialogue, signs, and songs separately. Identify the master subtitle, working files, and matching video cut.
-- Record approved terminology, character voices, naming conventions, and delivery requirements when available. Do not invent missing decisions.
+
+## Project Knowledge
+
+Follow the [shared guide](.agents/references/knowledge.md) for approved recurring choices.
+Use only relevant entries for the requested language and narrative point.
+For the default language, use these files.
+
+- [Glossary](.agents/knowledge/{{target_language}}/glossary.md) for source forms and approved equivalents.
+- [Character voices](.agents/knowledge/{{target_language}}/characters.md) for register, relationships, and forms of address.
+- [Editorial decisions](.agents/knowledge/{{target_language}}/decisions.md) for recurring rules and exceptions.
+
+For another target, use its own directory under `.agents/knowledge/`.
+Keep tentative choices in the Journal. Promote recurring choices only after authorized semantic or full review, or explicit user approval.
+Keep knowledge files intact during previews, reports, and audits.
 
 ## Select the task
 

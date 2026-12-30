@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::borrow::Cow;
 use std::{
     fs,
     io::{self, Write},
@@ -22,10 +23,10 @@ pub(crate) struct ProjectResult {
     project_path: PathBuf,
     target_language: &'static str,
     dry_run: bool,
-    created: Vec<&'static str>,
-    would_create: Vec<&'static str>,
-    unchanged: Vec<&'static str>,
-    preserved: Vec<&'static str>,
+    created: Vec<String>,
+    would_create: Vec<String>,
+    unchanged: Vec<String>,
+    preserved: Vec<String>,
 }
 
 fn profile(language: &str) -> Result<&'static str, String> {
@@ -151,25 +152,47 @@ pub(crate) fn initialize(
     // Check the entire layout before creating even the first directory.
     let mut pending = Vec::new();
     for &(name, bytes) in TEMPLATES {
-        if !name.starts_with("skills/") && !name.starts_with("references/") && name != selected {
+        let relevant = name.starts_with("skills/")
+            || name.starts_with("references/")
+            || name == selected
+            || name == "knowledge/glossary.md.in"
+            || name == "knowledge/characters.md.in"
+            || name == "knowledge/decisions.md.in";
+        if !relevant {
             continue;
         }
-        let destination = agents.join(name);
-        match inspect(&destination, bytes)? {
-            FileState::Missing if dry_run => result.would_create.push(name),
-            FileState::Missing => pending.push((Some(name), destination, bytes)),
-            FileState::Unchanged => result.unchanged.push(name),
-            FileState::Preserved => result.preserved.push(name),
+        let (destination_name, rendered) = if let Some(filename) = name.strip_prefix("knowledge/") {
+            let destination_name = format!(
+                "knowledge/{target_language}/{}",
+                filename.trim_end_matches(".in")
+            );
+            let text = std::str::from_utf8(bytes)
+                .map_err(|e| format!("Invalid knowledge template {name}: {e}"))?
+                .replace("{{target_language}}", target_language);
+            (destination_name, Cow::Owned(text.into_bytes()))
+        } else {
+            (name.to_owned(), Cow::Borrowed(bytes))
+        };
+        let destination = agents.join(&destination_name);
+        match inspect(&destination, &rendered)? {
+            FileState::Missing if dry_run => result.would_create.push(destination_name),
+            FileState::Missing => pending.push((Some(destination_name), destination, rendered)),
+            FileState::Unchanged => result.unchanged.push(destination_name),
+            FileState::Preserved => result.preserved.push(destination_name),
         }
     }
 
     // Publish the instructions only after their skill and profile links can resolve.
     if !dry_run && instructions_state == FileState::Missing {
-        pending.push((None, instructions_path, instructions.as_bytes()));
+        pending.push((
+            None,
+            instructions_path,
+            Cow::Owned(instructions.into_bytes()),
+        ));
     }
     for (name, destination, bytes) in pending {
         check_parents(&destination)?;
-        install(&destination, bytes).map_err(|e| {
+        install(&destination, bytes.as_ref()).map_err(|e| {
             format!(
                 "Cannot install {}: {e}. Created {} files. Retry to install the missing files.",
                 destination.display(),
@@ -216,11 +239,10 @@ mod tests {
         ] {
             assert!(instructions.contains(&format!("(.agents/skills/subtitle-{name}/SKILL.md)")));
             let skill = skills.join(format!("subtitle-{name}"));
-            assert!(
-                fs::read_to_string(skill.join("SKILL.md"))
-                    .unwrap()
-                    .contains("(../../references/journal.md)")
-            );
+            let text = fs::read_to_string(skill.join("SKILL.md")).unwrap();
+            for guide in ["journal", "knowledge"] {
+                assert!(text.contains(&format!("(../../references/{guide}.md)")));
+            }
             assert!(skill.join("agents/openai.yaml").is_file());
             assert!(
                 skill
@@ -233,19 +255,38 @@ mod tests {
         }
         assert_eq!(fs::read_dir(agents.join("languages")).unwrap().count(), 1);
         let references = agents.join("references");
-        assert_eq!(fs::read_dir(&references).unwrap().count(), 2);
-        for name in ["references/journal.md", "references/journal-template.md"] {
-            assert!(result.created.contains(&name));
+        assert_eq!(fs::read_dir(&references).unwrap().count(), 3);
+        for name in [
+            "references/journal.md",
+            "references/journal-template.md",
+            "references/knowledge.md",
+        ] {
+            assert!(result.created.iter().any(|path| path == name));
             assert!(agents.join(name).is_file());
             assert!(instructions.contains(&format!("(.agents/{name})")));
+        }
+        for name in ["glossary.md", "characters.md", "decisions.md"] {
+            let installed = agents.join("knowledge/pt-BR").join(name);
+            let source =
+                fs::read_to_string(Path::new("templates/knowledge").join(format!("{name}.in")))
+                    .unwrap();
+            let expected = source.replace("{{target_language}}", "pt-BR");
+            assert_eq!(fs::read_to_string(installed).unwrap(), expected);
+            let path = format!("knowledge/pt-BR/{name}");
+            assert!(result.created.contains(&path));
+            assert!(instructions.contains(&format!("(.agents/{path})")));
+            assert!(expected.lines().nth(1).unwrap().starts_with("type: "));
+            assert!(expected.contains("pt-BR") && !expected.contains("{{"));
         }
         assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
         assert!(!root.join(".agents/journal.md").exists());
         for name in &result.created {
-            assert_eq!(
-                fs::read(agents.join(name)).unwrap(),
-                fs::read(Path::new("templates").join(name)).unwrap()
-            );
+            if !name.starts_with("knowledge/") {
+                assert_eq!(
+                    fs::read(agents.join(name)).unwrap(),
+                    fs::read(Path::new("templates").join(name)).unwrap()
+                );
+            }
         }
         let repeat = initialize(&root, "pt-BR", false).unwrap();
         assert!(repeat.created.is_empty());
@@ -260,6 +301,7 @@ mod tests {
         initialize(root, "pt-BR", false).unwrap();
         let agents = root.join(".agents");
         let custom = [
+            "knowledge/pt-BR/glossary.md",
             "languages/pt-BR.md",
             "references/journal.md",
             "skills/subtitle-review/SKILL.md",
@@ -327,6 +369,40 @@ mod tests {
         assert!(upgrade.created.is_empty());
         assert_eq!(upgrade.unchanged, installed.created);
         assert!(path.is_file());
+    }
+
+    #[test]
+    fn knowledge_upgrade_preserves_other_languages_and_user_entries() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let knowledge = root.join(".agents/knowledge");
+        let other = knowledge.join("es-ES/glossary.md");
+        let local = knowledge.join("pt-BR/characters.md");
+        for path in [&other, &local] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "Custom entries").unwrap();
+        }
+        let result = initialize(root, "PT-br", false).unwrap();
+        assert_eq!(result.preserved, ["knowledge/pt-BR/characters.md"]);
+        assert!(knowledge.join("pt-BR/glossary.md").is_file());
+        assert!(!knowledge.join("es-ES/decisions.md").exists());
+        for path in [other, local] {
+            assert_eq!(fs::read_to_string(path).unwrap(), "Custom entries");
+        }
+    }
+
+    #[test]
+    fn knowledge_conflict_prevents_partial_installation() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let lang = root.join(".agents/knowledge/pt-BR");
+        fs::create_dir_all(lang.join("glossary.md")).unwrap();
+        for preview in [true, false] {
+            assert!(initialize(root, "pt-BR", preview).is_err());
+            assert!(!lang.join("characters.md").exists());
+            assert!(!root.join("AGENTS.md").exists());
+            assert!(!root.join(".agents/skills").exists());
+        }
     }
 
     #[test]

@@ -20,6 +20,9 @@ Read confirmed entries in the [episode Journal](../../references/journal.md) or 
 After verified SRT delivery, record the covered scope, source revision, and delivered candidate IDs in Production status.
 Keep approval states intact. For checks and previews, leave all files intact.
 
+Use [Project Knowledge](../../references/knowledge.md) only to verify evidence cited by an approved explanation.
+Never use the glossary to discover or approve viewer notes.
+
 ## Resolve the inputs
 
 1. Identify the episode, cut, target language, reviewed subtitle, and confirmed entries. Follow the project's review and handoff rules.

@@ -38,6 +38,8 @@ Write each target-language editorial profile in its own language. Preserve the o
 - Keep each skill independent of individual shows, target languages, and prior workflow stages. State the inputs the task actually requires.
 - Keep `SKILL.md` concise. Describe when to use the skill in its front matter.
 - Put detailed procedures in `references/`. Link them with relative paths. Load only the references that apply to the task.
+- Keep the Project Knowledge guide in `templates/references/knowledge.md`. Link it from each skill.
+- Keep the three blank `.md.in` files in `templates/knowledge/`. Use the canonical language tag in the directory path and file contents.
 - Store the shared Journal guide and blank template in `templates/references/`. Link the guide from all six skills.
 - Keep episode records outside the installation templates. Test previews, repeat installation, and preservation of customized references.
 - Keep shared guidance in one place. Put project-specific choices in the consuming project.
@@ -72,7 +74,7 @@ Use these terms consistently. Preserve literal ASS field names and API identifie
 ## Layout
 
 - `build.rs` indexes templates for the executable. Include `templates/` in package builds.
-- `src/project.rs` installs skills, shared Journal references, and the selected language profile under `.agents/`. It renders `templates/AGENTS.md.in` as the project root `AGENTS.md`. Preserve existing files.
+- `src/project.rs` installs skills, shared references, Project Knowledge, and the selected language profile under `.agents/`. It renders `templates/AGENTS.md.in` as the project root `AGENTS.md`. Preserve existing files.
 - `src/mcp.rs` defines the tool interface and adapts arguments for the subtitle core.
 - `src/subtitle/ass.rs` parses ASS syntax and preserves the original structure.
 - `src/subtitle/query.rs` presents events. `edit.rs` validates and writes changes.

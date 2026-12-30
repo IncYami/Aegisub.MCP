@@ -1,7 +1,7 @@
 # Episode Journal
 
 Use one Markdown Journal per episode and target language. All six skills share it.
-Keep the viewer SRT separate. Keep permanent series rules in the project instructions or glossary.
+Keep the viewer SRT separate. Use [Project Knowledge](knowledge.md) for approved recurring choices. Record promotions with the relevant decision ID.
 
 ## Find or create the Journal
 

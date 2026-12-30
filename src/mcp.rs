@@ -443,7 +443,7 @@ struct BatchArgs {
 #[tool_router]
 impl SubtitleServer {
     #[tool(
-        description = "Initialize a subtitle project at an absolute project_path. Create AGENTS.md at the project root. Install six subtitle skills, shared journal references, and the target_language profile (default pt-BR) under .agents. Preserve existing files. Do not create an episode journal. Report the root file status in agents_md. Set dry_run to true to preview the changes."
+        description = "Initialize a subtitle project at an absolute project_path. Create AGENTS.md at the project root. Install six subtitle skills, shared references, the target_language profile, and the glossary, character, and decision knowledge templates (default pt-BR) under .agents. Render knowledge templates for the canonical supported language tag. Preserve existing files, including customized knowledge files. Preflight all destinations before writing. Do not create an episode journal. Report relative .agents paths in created, would_create, unchanged, and preserved. Report the root file status in agents_md. Set dry_run to true to preview the changes."
     )]
     fn initialize_project(
         &self,
@@ -895,6 +895,8 @@ mod tests {
         assert!(root.join("AGENTS.md").is_file());
         assert!(root.join(".agents/languages/pt-BR.md").is_file());
         assert!(root.join(".agents/references/journal.md").is_file());
+        assert!(root.join(".agents/references/knowledge.md").is_file());
+        assert!(root.join(".agents/knowledge/pt-BR/glossary.md").is_file());
         assert!(
             root.join(".agents/references/journal-template.md")
                 .is_file()

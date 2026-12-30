@@ -24,7 +24,7 @@ A local MCP server written in Rust for reading and editing ASS `Dialogue` events
 | `src/subtitle/timing.rs` | Analyze subtitle timing against frame timestamps and shot boundaries, cache keyframes/timecodes in `.keyframes/`, and apply reviewed timing patches atomically. |
 | `src/subtitle.rs` | Shared types and interfaces between subtitle modules. |
 | `build.rs` | Index the skill and language templates for inclusion in the executable. |
-| `src/project.rs` | Install the root `AGENTS.md`, six skills, and one language profile. Preserve existing files. |
+| `src/project.rs` | Install the root `AGENTS.md`, six skills, shared references, Project Knowledge, and one language profile. Preserve existing files. |
 | `src/mcp.rs` | Expose operations as MCP tools. |
 | `src/main.rs` | Start the MCP server over `stdio`. |
 
@@ -74,7 +74,7 @@ Before committing Rust changes, run `nix-shell --run 'cargo fmt && cargo clippy 
 
 ## Available tools
 
-- [`initialize_project`](#initialize-a-project) installs the root `AGENTS.md`, six subtitle skills, shared Journal files, and one editorial profile. Pass the absolute `project_path`. The optional `target_language` defaults to `pt-BR`. Set `dry_run` to `true` for a preview.
+- [`initialize_project`](#initialize-a-project) installs the root `AGENTS.md`, six subtitle skills, shared references, Project Knowledge, and one editorial profile. Pass the absolute `project_path`. The optional `target_language` defaults to `pt-BR`. Set `dry_run` to `true` for a preview.
 - `prepare_subtitle`: save an original copy of an existing ASS, SSA, SRT, or WebVTT subtitle before editing it in place. Pass `source_path`. The tool creates `.autosave/` beside the subtitle and saves a file named like `episode.2026-10-08T14-30-15.123456789Z.ORIGINAL.ass`. It returns `editable_path`, `backup_path`, and the current revision. Existing original copies are never overwritten.
 - `create_ass`: create an empty `.ass` with a complete base script and style. Pass a new `destination_path` and optionally `title`, `play_res_x`, `play_res_y`, `font_name`, and `font_size`. Existing files are never overwritten. The result includes `working_path` and its initial revision.
 - `collect_fonts`: inspect fonts used by an ASS subtitle and copy their installed files. Pass `ass_path` and optionally `destination_path`. By default, it creates a `fonts/` directory beside the ASS. It reads style fonts and inline `\\fn`, `\\b`, and `\\i` overrides, checks glyph coverage with DirectWrite on Windows or Fontconfig on other platforms, and reports missing fonts, glyphs, or requested bold/italic faces in structured warnings. It copies each selected TTF, OTF, TTC, or OTC file unchanged, including variable fonts and collections. Files use organized names such as `Lato-Bold.ttf` or `Inter-Variable.ttf`. Existing files are never overwritten; a content hash is added to the name if a different file already uses it.
@@ -159,6 +159,26 @@ Run the tool again to restore missing files. It preserves existing files, subtit
 
 To bundle another language, add its editorial profile to `templates/languages/<language-tag>.md` and rebuild the server. For a project-specific language, place the profile directly in `.agents/languages/`.
 
+## Project Knowledge
+
+`initialize_project` installs the [shared guide](templates/references/knowledge.md) in `.agents/references/`.
+It creates three Markdown files under `.agents/knowledge/<language-tag>/` for the selected profile.
+
+| File | Purpose |
+| --- | --- |
+| [glossary.md](templates/knowledge/glossary.md.in) | Match approved translations to the source form and scope. |
+| [characters.md](templates/knowledge/characters.md.in) | Preserve character voices and changes in relationships. |
+| [decisions.md](templates/knowledge/decisions.md.in) | Explain recurring rules and exceptions. |
+
+Each language directory uses the minimal document headers from [Open Knowledge Format](https://github.com/GoogleCloudPlatform/open-knowledge-format/blob/main/SPEC.md) v0.2. Each document has a YAML `type` field.
+The entries use plain Markdown. No Python runtime, generated index, or separate file per term is required.
+The initializer installs blank documents. It does not import, validate, or overwrite existing editorial content.
+Keep proposals in the episode Journal until approved. Search the documents directly.
+
+For a manual installation, copy the guide and the three templates to the paths above.
+Remove the final `.in` extension and replace `{{target_language}}` with the target language tag.
+When upgrading, merge updated instructions and skill links into any files reported as preserved.
+
 ## Episode Journal
 
 `initialize_project` installs the [Journal guide](templates/references/journal.md) and [blank template](templates/references/journal-template.md) under `.agents/references/`.
@@ -171,7 +191,7 @@ The six skills share production status, editorial decisions, viewer note candida
 A semantic or full review confirms candidates. The optional SRT remains a separate deliverable.
 Read-only tasks leave the Journal intact.
 
-When upgrading, check the `preserved` list and `agents_md`. Merge the Journal instructions into customized files as needed.
+When upgrading, check the `preserved` list and `agents_md`. Merge the Journal and Project Knowledge instructions into customized files as needed.
 Retain existing records and carry forward relevant decisions without duplicating separate logs.
 
 ## Subtitle skills

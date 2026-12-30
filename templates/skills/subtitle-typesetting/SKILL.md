@@ -10,6 +10,9 @@ Match the function and appearance of the on-screen element. Keep the approved wo
 After each authorized batch, update the [episode Journal](../../references/journal.md). Record significant visual adaptations and pending render checks.
 For inspections, proposals, and previews, leave files intact.
 
+Use [Project Knowledge](../../references/knowledge.md) to check approved sign text and recurring visual decisions.
+Flag conflicts in the Journal during production. Leave permanent entries unchanged.
+
 ## Select the task
 
 - **Inspect** — Identify visual issues and propose corrections. For read-only work, do not register files for edits, collect fonts, or change subtitles.

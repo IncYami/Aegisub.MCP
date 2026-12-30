@@ -9,6 +9,9 @@ Start with an existing translation. Accept work from any translator or project. 
 
 For production work, update the [episode Journal](../../references/journal.md) after each completed batch. Keep reports and previews read-only.
 
+Follow [Project Knowledge](../../references/knowledge.md) for recurring choices. During authorized semantic or full review, promote only supported recurring decisions.
+For editorial review, flag conflicts without changing permanent entries.
+
 ## Select the review mode
 
 Follow the requested scope. Accept either a mode name or a description of the task.

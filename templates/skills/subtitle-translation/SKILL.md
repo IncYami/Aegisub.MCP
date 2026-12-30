@@ -9,6 +9,9 @@ Produce natural, accurate subtitles that preserve character voice and narrative 
 
 For production work, follow the [episode Journal](../../references/journal.md). Update it in place after each completed batch. Do not write to it for read-only checks or previews.
 
+Consult [Project Knowledge](../../references/knowledge.md) for source forms, character voices, and recurring decisions.
+Keep proposals in the Journal. Leave permanent entries unchanged.
+
 ## Resolve the request
 
 1. Identify the episode, source material, target language, requested content, and output. Distinguish a working subtitle from a protected master.
