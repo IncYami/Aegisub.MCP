@@ -161,6 +161,8 @@ pub(super) fn parse(content: &str, format: SubtitleFormat) -> Result<Vec<Event>>
             start: start.to_owned(),
             end: end.to_owned(),
             style: "Default".to_owned(),
+            layer: None,
+            name: None,
             style_defaults: None,
             raw_text: content[text_range.clone()].to_owned(),
             text_range,

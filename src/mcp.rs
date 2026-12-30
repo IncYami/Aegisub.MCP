@@ -97,6 +97,9 @@ struct ListArgs {
     layer: Option<String>,
     #[serde(default)]
     include_raw: bool,
+    /// Include the ASS layer, actor name, margins, and effect when available.
+    #[serde(default)]
+    include_metadata: bool,
     #[serde(default)]
     diagnose_context: bool,
     #[serde(default)]
@@ -124,6 +127,9 @@ struct GetArgs {
     id: usize,
     #[serde(default)]
     include_raw: bool,
+    /// Include the ASS layer, actor name, margins, and effect when available.
+    #[serde(default)]
+    include_metadata: bool,
     #[serde(default)]
     contexts: Vec<ContextArgs>,
     #[serde(default)]
@@ -136,6 +142,15 @@ struct GetArgs {
 struct ContextArgs {
     name: String,
     path: String,
+    /// Restrict this track to selected styles. An empty list accepts all styles.
+    #[serde(default)]
+    styles: Vec<String>,
+    /// Select text or drawing. The default excludes drawings.
+    #[serde(default)]
+    kind: Option<String>,
+    /// Shift source times for matching only. Positive values move the source later.
+    #[serde(default)]
+    offset_ms: i64,
 }
 
 fn context_tracks(args: Vec<ContextArgs>) -> Vec<subtitle::ContextTrack> {
@@ -143,6 +158,9 @@ fn context_tracks(args: Vec<ContextArgs>) -> Vec<subtitle::ContextTrack> {
         .map(|context| subtitle::ContextTrack {
             name: context.name,
             path: context.path,
+            styles: context.styles,
+            kind: context.kind,
+            offset_ms: context.offset_ms,
         })
         .collect()
 }
@@ -333,6 +351,9 @@ struct AuditArgs {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct CollectFontsArgs {
     ass_path: String,
+    /// Inspect font coverage and plan copies without creating directories or files.
+    #[serde(default)]
+    dry_run: bool,
     #[serde(default)]
     destination_path: Option<String>,
 }
@@ -497,12 +518,13 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Inspect fonts used by an ASS subtitle and copy the matching installed font files without changing their contents. Reads style fonts and inline font overrides, checks used glyphs with DirectWrite on Windows or Fontconfig on other platforms, and warns when a font or requested bold/italic face is missing. Copies original TTF, OTF, TTC, or OTC files once each with organized filenames; variable fonts and collections remain intact. Defaults to a fonts directory beside ass_path; destination_path may select another directory. Never edits the subtitle or overwrites existing font files. Returns copied files and structured warnings."
+        description = "Inspect ASS fonts. Set dry_run to true for a read-only preview. By default, copy matching installed files without changing their contents. Reads style fonts and inline font overrides, checks used glyphs with DirectWrite on Windows or Fontconfig on other platforms, and warns when a font or requested bold/italic face is missing. Copies original TTF, OTF, TTC, or OTC files once each with organized filenames; variable fonts and collections remain intact. Defaults to a fonts directory beside ass_path; destination_path may select another directory. Never edits the subtitle or overwrites existing font files. Returns copied files and structured warnings."
     )]
     fn collect_fonts(&self, Parameters(args): Parameters<CollectFontsArgs>) -> CallToolResult {
         tool_result(subtitle::collect_fonts(
             &args.ass_path,
             args.destination_path.as_deref(),
+            args.dry_run,
         ))
     }
 
@@ -719,7 +741,7 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "List ASS Dialogue events or SRT/WebVTT cues. Paginate with offset and limit (max 200); filter by visible-text query, overlapping [start_ms,end_ms), style, ASS layer, or kind=text|drawing. The query is a case-insensitive substring; set query_regex to treat it as a case-insensitive regular expression instead. include_raw returns ASS Text fields in a window. changed_since_path and changed_since_revision compare event positions when counts are unchanged; exact reorders are rejected. Use audit_subtitle for structural changes. Optional context tracks align by time; diagnose_context adds candidates withheld by ambiguous or insufficient matching. Returns current revision."
+        description = "List ASS Dialogue events or SRT/WebVTT cues. Paginate with offset and limit (max 200); filter by visible-text query, overlapping [start_ms,end_ms), style, ASS layer, or kind=text|drawing. The query is a case-insensitive substring; set query_regex to treat it as a case-insensitive regular expression instead. include_raw returns ASS Text fields in a window. changed_since_path and changed_since_revision compare event positions when counts are unchanged; exact reorders are rejected. Use audit_subtitle for structural changes. Set include_metadata for ASS layer, name, margins, and effect. Each context track accepts styles, kind, and offset_ms. Positive offsets move the source later for matching. Context tracks align by time. Set diagnose_context to true. It adds candidates withheld by ambiguous or insufficient matching. Returns current revision."
     )]
     fn list_events(&self, Parameters(args): Parameters<ListArgs>) -> CallToolResult {
         let contexts = context_tracks(args.contexts);
@@ -738,6 +760,7 @@ impl SubtitleServer {
                 kind: args.kind,
                 layer: args.layer,
                 include_raw: args.include_raw,
+                include_metadata: args.include_metadata,
                 diagnose_context: args.diagnose_context,
                 changed_since_path: args.changed_since_path,
                 changed_since_revision: args.changed_since_revision,
@@ -759,14 +782,15 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Get one ASS Dialogue event or SRT/WebVTT cue by its one-based ID. ASS tags are hidden by default; set include_raw to inspect source text. Optional context tracks align by time; diagnose_context also reports rejected or ambiguous candidates. Returns the file revision required for editing."
+        description = "Get one ASS Dialogue event or SRT/WebVTT cue by its one-based ID. ASS tags are hidden by default; set include_raw to inspect source text. Set include_metadata for ASS layer, name, margins, and effect. Each context track accepts styles, kind, and offset_ms. Positive offsets move the source later for matching. Context tracks align by time. Set diagnose_context to true. It also reports rejected or ambiguous candidates. Returns the file revision required for editing."
     )]
     fn get_event(&self, Parameters(args): Parameters<GetArgs>) -> CallToolResult {
         let contexts = context_tracks(args.contexts);
-        tool_result(subtitle::get_event_with_diagnostics(
+        tool_result(subtitle::get_event_with_options(
             &args.path,
             args.id,
             args.include_raw,
+            args.include_metadata,
             &contexts,
             args.proximity_ms.unwrap_or(500),
             args.diagnose_context,
@@ -907,7 +931,7 @@ impl ServerHandler for SubtitleServer {
                 "To start a new ASS file, call create_ass. Add events with create_ass_events or insert_events_from_source. ",
                 "Preserve styles, layers, timing, and tags unless the user requests changes. ",
                 "Check ambiguous timing matches with diagnose_context. ",
-                "Use collect_fonts to check font coverage and copy font files. ",
+                "Use collect_fonts with dry_run true for read-only coverage checks. Copy fonts only when requested. ",
                 "Before delivery, compare the ASS file with a known baseline using audit_subtitle."
             ))
     }

@@ -2,7 +2,8 @@ use super::ass::{is_drawing, split_tags, strip_blocks};
 use super::automation::{GradientPlan, is_per_character_effect};
 use super::context::{align_tracks, diagnose_tracks, load_contexts, parse_ass_time};
 use super::{
-    Document, Event, EventView, GetResult, ListResult, Result, SubtitleFormat, error, timed_text,
+    AssEventMetadata, Document, Event, EventView, GetResult, ListResult, Result, SubtitleFormat,
+    error, timed_text,
 };
 use std::path::Path;
 
@@ -42,11 +43,25 @@ pub struct EventFilters {
     pub kind: Option<String>,
     pub layer: Option<String>,
     pub include_raw: bool,
+    pub include_metadata: bool,
     pub diagnose_context: bool,
     pub changed_since_path: Option<String>,
     pub changed_since_revision: Option<String>,
 }
 
+impl AssEventMetadata {
+    fn from_line(line: &super::ass_lines::AssLine) -> Self {
+        let read = |field| line.value(field).map(str::to_owned);
+        Self {
+            layer: read("Layer"),
+            name: read("Name"),
+            margin_l: read("MarginL"),
+            margin_r: read("MarginR"),
+            margin_v: read("MarginV"),
+            effect: read("Effect"),
+        }
+    }
+}
 pub(super) fn view(event: &Event, include_raw: bool) -> EventView {
     if event.format != SubtitleFormat::Ass {
         let editable = timed_text::editable(&event.raw_text);
@@ -56,6 +71,7 @@ pub(super) fn view(event: &Event, include_raw: bool) -> EventView {
             start: event.start.clone(),
             end: event.end.clone(),
             style: event.style.clone(),
+            metadata: None,
             visible_text: timed_text::plain_visible(&event.raw_text)
                 .unwrap_or_else(|| event.raw_text.clone()),
             raw_text: include_raw.then(|| event.raw_text.clone()),
@@ -99,6 +115,7 @@ pub(super) fn view(event: &Event, include_raw: bool) -> EventView {
         start: event.start.clone(),
         end: event.end.clone(),
         style: event.style.clone(),
+        metadata: None,
         visible_text,
         raw_text: include_raw.then(|| event.raw_text.clone()),
         editable,
@@ -203,7 +220,13 @@ pub fn list_events_filtered(
             ));
         }
     };
-    let ass_lines = if filters.layer.is_some() {
+    let ass_lines = if filters.layer.is_some()
+        || (filters.include_metadata
+            && doc
+                .events
+                .first()
+                .is_some_and(|e| e.format == SubtitleFormat::Ass))
+    {
         Some(super::ass_lines::dialogue_lines(&doc.content)?)
     } else {
         None
@@ -260,8 +283,15 @@ pub fn list_events_filtered(
         .skip(offset)
         .take(limit)
         .collect::<Vec<_>>();
-    if !contexts.is_empty() {
-        let tracks = load_contexts(contexts)?;
+    if filters.include_metadata
+        && let Some(lines) = ass_lines
+    {
+        for event in &mut events {
+            event.metadata = lines.get(event.id - 1).map(AssEventMetadata::from_line);
+        }
+    }
+    let tracks = load_contexts(contexts)?;
+    if !tracks.is_empty() {
         for event in &mut events {
             let master = &doc.events[event.id - 1];
             event.contexts = Some(align_tracks(master, &tracks, proximity_ms));
@@ -271,6 +301,10 @@ pub fn list_events_filtered(
         }
     }
     Ok(ListResult {
+        context_revisions: tracks
+            .into_iter()
+            .map(|track| (track.name, track.revision))
+            .collect(),
         revision: doc.revision,
         total_events,
         matched_events,
@@ -287,13 +321,14 @@ pub fn get_event_with_context(
     contexts: &[super::ContextTrack],
     proximity_ms: u32,
 ) -> Result<GetResult> {
-    get_event_with_diagnostics(path, id, include_raw, contexts, proximity_ms, false)
+    get_event_with_options(path, id, include_raw, false, contexts, proximity_ms, false)
 }
 
-pub fn get_event_with_diagnostics(
+pub fn get_event_with_options(
     path: &str,
     id: usize,
     include_raw: bool,
+    include_metadata: bool,
     contexts: &[super::ContextTrack],
     proximity_ms: u32,
     diagnose_context: bool,
@@ -304,14 +339,23 @@ pub fn get_event_with_diagnostics(
         .get(id.checked_sub(1).ok_or_else(|| error("ID must be >= 1"))?)
         .ok_or_else(|| error(format!("Event {id} not found")))?;
     let mut event_view = view(event, include_raw);
-    if !contexts.is_empty() {
-        let tracks = load_contexts(contexts)?;
+    if include_metadata && event.format == SubtitleFormat::Ass {
+        event_view.metadata = super::ass_lines::dialogue_lines(&doc.content)?
+            .get(event.id - 1)
+            .map(AssEventMetadata::from_line);
+    }
+    let tracks = load_contexts(contexts)?;
+    if !tracks.is_empty() {
         event_view.contexts = Some(align_tracks(event, &tracks, proximity_ms));
         if diagnose_context {
             event_view.context_diagnostics = Some(diagnose_tracks(event, &tracks, proximity_ms));
         }
     }
     Ok(GetResult {
+        context_revisions: tracks
+            .into_iter()
+            .map(|track| (track.name, track.revision))
+            .collect(),
         revision: doc.revision,
         event: event_view,
     })

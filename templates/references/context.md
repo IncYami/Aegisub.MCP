@@ -9,7 +9,7 @@ For editorial review alone, use the target text. For viewer notes, inspect only 
 2. Check the episode, cut, and timing at several points. A different opening or recap can shift only part of a track.
 3. Use the working subtitle as `path` when its event IDs define the task.
    Add up to eight supporting tracks to `contexts`. Give each track a unique, nonempty `name` and a `path`.
-4. If a source revision matters, read that file directly and record its revision. Recheck it before delivery.
+4. Check `context_revisions` by track name. If a source revision changes between pages, verify the affected passages again.
 
 For example, request a page of dialogue with `list_events`. Replace the paths and style with the actual inputs.
 
@@ -19,7 +19,7 @@ For example, request a page of dialogue with `list_events`. Replace the paths an
   "style": "Default",
   "contexts": [
     {"name": "source", "path": "/project/source.srt"},
-    {"name": "master", "path": "/project/master.ass"}
+    {"name": "master", "path": "/project/master.ass", "styles": ["Default"], "kind": "text", "offset_ms": 0}
   ],
   "offset": 0,
   "limit": 20,
@@ -28,8 +28,15 @@ For example, request a page of dialogue with `list_events`. Replace the paths an
 }
 ```
 
-The filters apply to the main track. A supporting track can return simultaneous dialogue, signs, and songs.
-Use `get_event` on the supporting file with the returned `source_id` to inspect its style and raw text.
+Top-level filters select main events. Set these optional fields separately for each supporting track.
+
+- Use `styles` for a list of accepted style names. Omit it or use an empty list for all styles.
+- Use `kind: "text"` by default. For masks, request `kind: "drawing"` separately. Drawing matches have empty text.
+- Use `offset_ms` only for a verified constant shift. Positive values move the supporting track later for matching.
+  For example, use `-800` when the source is 800 ms late. Returned source times stay unchanged.
+
+Check the match style, kind, layer, and actor name when available.
+For complete ASS fields, call `get_event` on the supporting file with `source_id` as `id` and `include_metadata: true`.
 For an isolated check, use `get_event` on the working file with `id` and the same `contexts`.
 
 ## Interpret each result
@@ -49,7 +56,7 @@ Check `withheld_ids` even when the server returns an accepted match. A withheld 
 
 The default proximity window is 500 ms. Set `proximity_ms` to zero to disable nearby matches.
 Proximity applies only when no event overlaps. It cannot correct an offset between cuts.
-For a known offset, query the corresponding interval in the supporting file with `start_ms` and `end_ms`.
+For a variable offset or a server without track filters, query the corresponding interval in the supporting file with `start_ms` and `end_ms`.
 Keep the source timing intact.
 
 ## Resolve the passage

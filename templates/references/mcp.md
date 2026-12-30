@@ -8,7 +8,7 @@ For a supplied excerpt, work directly from the text.
 1. Check the tools and parameter schemas in the current session. Use only available operations.
 2. Identify the protected sources, master subtitle, working subtitle, cut, and requested scope.
 3. For a preview, proposal, or read-only audit, use only operations that leave files intact.
-   Skip registration, font collection, and timing analysis that creates a video cache.
+   Skip registration, font copies, and timing analysis that creates a video cache. For font inspection, require support for `collect_fonts` with `dry_run: true`.
 4. If a tool is missing, inspect available evidence without editing. Report the missing capability and continue independent checks.
 
 For project setup, preview `initialize_project` with `dry_run: true` and the absolute project directory.
@@ -24,6 +24,7 @@ For terminology and recurring decisions, follow [Project Knowledge](knowledge.md
   Inspect all components before you isolate a visual layer.
 - Search visible text with `query`. For a regular expression, also set `query_regex: true`.
 - Call `get_event` with a one-based `id`. For ASS, count only `Dialogue:` records in file order.
+  Use `include_metadata: true` for ASS `metadata` fields. Check `layer`, `name`, `margin_l`, `margin_r`, `margin_v`, and `effect`.
   Use `include_raw: true` for the original text field. Read missing header, style, or event fields from the file without writing.
 - For supporting tracks, follow [Compare subtitle tracks](context.md) before you interpret matches.
 - For an incremental check, supply both `changed_since_path` and `changed_since_revision` to `list_events`.

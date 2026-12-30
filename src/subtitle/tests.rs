@@ -3,6 +3,104 @@ use super::automation::{GradientPlan, is_per_character_effect};
 use super::*;
 use std::fs;
 
+#[test]
+fn context_filters_offsets_and_diagnostics_use_the_same_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tracks.ass");
+    fs::write(&path,"[Events]\nFormat: Layer, Start, End, Style, Name, Text\nDialogue: 1,0:00:02.00,0:00:03.00,Default,A,Speech\nDialogue: 2,0:00:01.00,0:00:02.00,Sign,B,Label\nDialogue: 3,0:00:01.00,0:00:02.00,Sign,C,{\\p1}m 0 0 l 10 0 10 10\n").unwrap();
+    let file = path.to_str().unwrap();
+    let mut tracks = [
+        ContextTrack {
+            name: "label".into(),
+            path: file.into(),
+            styles: vec!["sign".into()],
+            offset_ms: 1000,
+            ..Default::default()
+        },
+        ContextTrack {
+            name: "mask".into(),
+            path: file.into(),
+            offset_ms: 1000,
+            kind: Some("drawing".into()),
+            ..Default::default()
+        },
+    ];
+    let result = get_event_with_options(file, 1, false, false, &tracks, 0, true).unwrap();
+    assert_eq!(result.context_revisions["label"], result.revision);
+    let matched = result.event.contexts.unwrap();
+    let label = &matched["label"][0];
+    assert_eq!(
+        (label.source_id, label.method, label.start.as_str()),
+        (2, "exact", "0:00:01.00")
+    );
+    assert_eq!(label.layer.as_deref(), Some("2"));
+    assert_eq!(label.name.as_deref(), Some("B"));
+    assert_eq!(matched["mask"][0].source_id, 3);
+    assert!(matched["mask"][0].text.is_empty());
+    assert_eq!(
+        result.event.context_diagnostics.unwrap()["label"].candidate_ids,
+        [2]
+    );
+    tracks[0].styles = vec!["Default".into()];
+    tracks[0].offset_ms = -1000;
+    let list = list_events_with_context(file, 1, 1, None, &tracks, 0).unwrap();
+    assert_eq!(list.context_revisions["label"], list.revision);
+    assert_eq!(
+        list.events[0].contexts.as_ref().unwrap()["label"][0].source_id,
+        1
+    );
+    tracks[0].kind = Some("invalid".into());
+    assert!(get_event_with_context(file, 1, false, &tracks, 0).is_err());
+}
+
+#[test]
+fn metadata_uses_declared_fields_and_is_opt_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("meta.ass");
+    fs::write(&path,"[Events]\nFormat: Name, Effect, Start, End, MarginV, MarginR, MarginL, Layer, Style, Text\nComment: A,,0:00:00.00,0:00:01.00,0,0,0,0,Default,X\nDialogue: Actor,fx,0:00:01.00,0:00:02.00,0012,0002,0030,5,Default,{\\i1}Hi, there\n").unwrap();
+    let file = path.to_str().unwrap();
+    let plain = get_event_with_context(file, 1, false, &[], 0).unwrap();
+    assert!(plain.event.metadata.is_none());
+    let single = get_event_with_options(file, 1, false, true, &[], 0, false).unwrap();
+    let list = list_events_filtered(
+        file,
+        0,
+        1,
+        &[],
+        0,
+        &EventFilters {
+            include_metadata: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    for e in [&single.event, &list.events[0]] {
+        assert!(e.raw_text.is_none());
+        let m = e.metadata.as_ref().unwrap();
+        assert_eq!(
+            [
+                &m.layer,
+                &m.name,
+                &m.margin_l,
+                &m.margin_r,
+                &m.margin_v,
+                &m.effect
+            ]
+            .map(|v| v.as_deref().unwrap()),
+            ["5", "Actor", "0030", "0002", "0012", "fx"]
+        );
+    }
+    let srt = dir.path().join("example.srt");
+    fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nHi\n").unwrap();
+    assert!(
+        get_event_with_options(srt.to_str().unwrap(), 1, false, true, &[], 0, false)
+            .unwrap()
+            .event
+            .metadata
+            .is_none()
+    );
+}
+
 fn ass_fixture() -> std::path::PathBuf {
     std::path::PathBuf::from("tests/fixtures/sample.ass")
 }
@@ -228,6 +326,7 @@ fn filtered_windows_and_context_diagnostics_report_candidates() {
     let track = ContextTrack {
         name: "reference".into(),
         path: context.display().to_string(),
+        ..Default::default()
     };
     let result =
         list_events_filtered(active.to_str().unwrap(), 0, 20, &[track], 500, &filters).unwrap();
@@ -883,6 +982,7 @@ fn context_alignment_is_many_to_many_and_conservative() {
     let tracks = [ContextTrack {
         name: "ja-JP".into(),
         path: context.to_str().unwrap().into(),
+        ..Default::default()
     }];
     let master_path = master.to_str().unwrap();
     for id in [1, 2] {
@@ -1132,10 +1232,12 @@ fn vtt_cues_and_mixed_format_contexts() {
         ContextTrack {
             name: "srt".into(),
             path: srt.to_str().unwrap().into(),
+            ..Default::default()
         },
         ContextTrack {
             name: "vtt".into(),
             path: vtt.to_str().unwrap().into(),
+            ..Default::default()
         },
     ];
     let result = get_event_with_context(master.to_str().unwrap(), 1, false, &tracks, 500).unwrap();
@@ -1154,6 +1256,7 @@ fn vtt_cues_and_mixed_format_contexts() {
     let srt_track = [ContextTrack {
         name: "srt".into(),
         path: srt.to_str().unwrap().into(),
+        ..Default::default()
     }];
     let vtt_master = get_event_with_context(name, 1, false, &srt_track, 500).unwrap();
     assert_eq!(

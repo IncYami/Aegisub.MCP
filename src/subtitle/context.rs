@@ -9,6 +9,10 @@ use std::{
 };
 
 struct ContextEvent {
+    style: String,
+    layer: Option<String>,
+    name: Option<String>,
+    kind: &'static str,
     id: usize,
     start: String,
     end: String,
@@ -18,7 +22,8 @@ struct ContextEvent {
 }
 
 pub(super) struct LoadedTrack {
-    name: String,
+    pub(super) name: String,
+    pub(super) revision: String,
     events: Vec<ContextEvent>,
 }
 
@@ -54,9 +59,6 @@ pub(super) fn parse_ass_time(value: &str) -> Option<u64> {
 }
 
 fn plain_context(event: &Event) -> Option<String> {
-    if event.format == SubtitleFormat::Ass && is_drawing(&event.raw_text) {
-        return None;
-    }
     let text = if event.format == SubtitleFormat::Ass {
         strip_blocks(&event.raw_text)?
     } else {
@@ -83,13 +85,32 @@ pub(super) fn load_contexts(tracks: &[ContextTrack]) -> Result<Vec<LoadedTrack>>
                 track.name
             )));
         }
+        let kind = track.kind.as_deref().unwrap_or("text");
+        if !matches!(kind, "text" | "drawing") {
+            return Err(error("Context kind must be text or drawing"));
+        }
+        if track.styles.iter().any(|style| style.trim().is_empty()) {
+            return Err(error("Context style cannot be empty"));
+        }
         let document = Document::open(Path::new(&track.path))?;
         let mut events = document
             .events
             .iter()
             .filter_map(|event| {
-                let start_ms = parse_ass_time(&event.start)?;
-                let end_ms = parse_ass_time(&event.end)?;
+                if !track.styles.is_empty()
+                    && !track
+                        .styles
+                        .iter()
+                        .any(|style| style.eq_ignore_ascii_case(&event.style))
+                {
+                    return None;
+                }
+                let drawing = event.format == SubtitleFormat::Ass && is_drawing(&event.raw_text);
+                if drawing != (kind == "drawing") {
+                    return None;
+                }
+                let start_ms = parse_ass_time(&event.start)?.saturating_add_signed(track.offset_ms);
+                let end_ms = parse_ass_time(&event.end)?.saturating_add_signed(track.offset_ms);
                 if end_ms <= start_ms {
                     return None;
                 }
@@ -99,12 +120,21 @@ pub(super) fn load_contexts(tracks: &[ContextTrack]) -> Result<Vec<LoadedTrack>>
                     end: event.end.clone(),
                     start_ms,
                     end_ms,
-                    text: plain_context(event)?,
+                    style: event.style.clone(),
+                    layer: event.layer.clone(),
+                    name: event.name.clone(),
+                    kind: if drawing { "drawing" } else { "text" },
+                    text: if drawing {
+                        String::new()
+                    } else {
+                        plain_context(event)?
+                    },
                 })
             })
             .collect::<Vec<_>>();
         events.sort_by_key(|event| (event.start_ms, event.end_ms, event.id));
         loaded.push(LoadedTrack {
+            revision: document.revision,
             name: track.name.clone(),
             events,
         });
@@ -120,6 +150,10 @@ fn context_match(
 ) -> ContextMatch {
     ContextMatch {
         source_id: event.id,
+        style: event.style.clone(),
+        layer: event.layer.clone(),
+        name: event.name.clone(),
+        kind: event.kind,
         start: event.start.clone(),
         end: event.end.clone(),
         text: event.text.clone(),

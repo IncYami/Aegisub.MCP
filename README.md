@@ -243,6 +243,10 @@ Preserve the original styles, layers, and override tags when you edit a master s
 
 ## Collecting fonts for a project
 
+For a read-only check, pass `dry_run: true` to `collect_fonts`. The server checks coverage without creating directories or copying fonts.
+Review `files` and `warnings`. The `would_copy` list contains planned destination paths. Existing identical files need no copy.
+Omit `dry_run` or set it to `false` for actual collection.
+
 After the ASS has its final fonts, call `collect_fonts`:
 
 ```json
@@ -285,6 +289,14 @@ The tool copies each cue's timing and text to a new `Dialogue` event using the d
   "proximity_ms": 500
 }
 ```
+
+Use `include_metadata: true` with either tool to return ASS `metadata` independently of `include_raw`.
+The fields are `layer`, `name`, `margin_l`, `margin_r`, `margin_v`, and `effect`. Values are strings or null for absent fields.
+SRT and WebVTT cues omit this object.
+
+Each context accepts optional `styles`, `kind`, and signed `offset_ms`. Positive offsets move source events later for matching only.
+The default accepts text from all styles without a shift. See [track comparison](templates/references/context.md) for filters and diagnostics.
+Check `context_revisions` by track name. Each match identifies its original times, style, kind, and available ASS layer and name.
 
 Alignment accepts matching intervals or substantial overlaps. Without overlap, it uses proximity only when one candidate is clearly closer. Context occurrences remain separate even when their text is identical.
 

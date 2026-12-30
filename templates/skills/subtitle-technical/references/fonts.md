@@ -7,7 +7,8 @@ Follow the [style settings](styles.md) and the project conventions. Preserve exi
 1. Inspect the font families in `[V4+ Styles]`. Check local changes from `\fn`, `\b`, `\i`, `\r`, and `\rName`. Include songs, secondary languages, and special characters.
 2. Distinguish declared fonts, installed fonts, and fonts that the renderer actually uses. If you cannot verify coverage, report the declared families and the limit of the check.
 3. Check representative accents, punctuation, symbols, kana, and kanji when present. After a fallback or substitution, check width, line breaks, and placement again.
-4. If the request permits no writes, skip `collect_fonts` unless the server explicitly supports inspection without copying.
+4. If the schema supports `dry_run`, call `collect_fonts` with `ass_path` and `dry_run: true`.
+   Check `warnings`, `files`, and `would_copy`. Verify actual rendering separately. Otherwise, skip the tool during audits.
 
 ## Select a candidate
 

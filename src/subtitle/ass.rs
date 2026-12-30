@@ -164,6 +164,14 @@ impl Document {
                         start: field("Start"),
                         end: field("End"),
                         style_defaults: styles.get(&style.to_ascii_lowercase()).cloned(),
+                        layer: format
+                            .iter()
+                            .any(|f| f.eq_ignore_ascii_case("Layer"))
+                            .then(|| field("Layer")),
+                        name: format
+                            .iter()
+                            .any(|f| f.eq_ignore_ascii_case("Name"))
+                            .then(|| field("Name")),
                         style,
                         raw_text: content[start..end].to_owned(),
                         text_range: start..end,

@@ -209,29 +209,35 @@ fn destination_for(
     output_name: &str,
     extension: &str,
     content_hash: &str,
+    planned: &BTreeMap<PathBuf, String>,
 ) -> Result<(PathBuf, bool)> {
-    let original = directory.join(format!("{output_name}.{extension}"));
-    if !original.exists() {
-        return Ok((original, false));
-    }
-    if hash_file(&original)? == content_hash {
-        return Ok((original, true));
-    }
-    let alternate = directory.join(format!(
-        "{output_name}-{}.{}",
-        &content_hash[..12],
-        extension
-    ));
-    if alternate.exists() {
-        if hash_file(&alternate)? == content_hash {
-            return Ok((alternate, true));
+    let existing = |path: &Path| -> Result<Option<String>> {
+        if let Some(hash) = planned.get(path) {
+            return Ok(Some(hash.clone()));
         }
-        return Err(error(format!(
+        if path
+            .try_exists()
+            .map_err(|e| error(format!("Cannot inspect font destination: {e}")))?
+        {
+            return hash_file(path).map(Some);
+        }
+        Ok(None)
+    };
+    let original = directory.join(format!("{output_name}.{extension}"));
+    match existing(&original)? {
+        None => return Ok((original, false)),
+        Some(hash) if hash == content_hash => return Ok((original, true)),
+        _ => {}
+    }
+    let alternate = directory.join(format!("{output_name}-{}.{extension}", &content_hash[..12]));
+    match existing(&alternate)? {
+        None => Ok((alternate, false)),
+        Some(hash) if hash == content_hash => Ok((alternate, true)),
+        _ => Err(error(format!(
             "Font destination collision: {}",
             alternate.display()
-        )));
+        ))),
     }
-    Ok((alternate, false))
 }
 
 fn load_requests(subtitle: &Path) -> Result<(PathBuf, Vec<FontRequest>)> {
@@ -255,7 +261,7 @@ fn collect_with_faces(
     faces: &[FontFace],
 ) -> Result<FontCollectionResult> {
     let (subtitle, requests) = load_requests(subtitle)?;
-    collect_with_requests(subtitle, destination, &requests, faces)
+    collect_with_requests(subtitle, destination, &requests, faces, false)
 }
 
 fn collect_with_requests(
@@ -263,6 +269,7 @@ fn collect_with_requests(
     destination: Option<&str>,
     requests: &[FontRequest],
     faces: &[FontFace],
+    dry_run: bool,
 ) -> Result<FontCollectionResult> {
     if requests.is_empty() {
         return Err(error("ASS subtitle does not declare or use any fonts"));
@@ -358,10 +365,21 @@ fn collect_with_requests(
             .expect("canonical path has parent")
             .join("fonts")
     });
-    fs::create_dir_all(&destination)
-        .map_err(|e| error(format!("Cannot create font destination: {e}")))?;
-    let destination = fs::canonicalize(&destination)
-        .map_err(|e| error(format!("Cannot resolve font destination: {e}")))?;
+    if !dry_run {
+        fs::create_dir_all(&destination)
+            .map_err(|e| error(format!("Cannot create font destination: {e}")))?;
+    }
+    let destination = if destination.exists() {
+        if !destination.is_dir() {
+            return Err(error("Font destination is not a directory"));
+        }
+        fs::canonicalize(&destination)
+    } else {
+        std::path::absolute(&destination)
+    }
+    .map_err(|e| error(format!("Cannot resolve font destination: {e}")))?;
+    let mut planned = BTreeMap::new();
+    let mut would_copy = Vec::new();
     let mut files = Vec::new();
     for (source, (family, face_name)) in selected {
         let extension = source
@@ -390,9 +408,18 @@ fn collect_with_requests(
             face_name
         };
         let content_hash = hash_file(&source)?;
-        let (target, already_present) =
-            destination_for(&destination, &output_name, &extension, &content_hash)?;
-        if !already_present {
+        let (target, already_present) = destination_for(
+            &destination,
+            &output_name,
+            &extension,
+            &content_hash,
+            &planned,
+        )?;
+        if dry_run && !already_present {
+            would_copy.push(target.display().to_string());
+            planned.insert(target.clone(), content_hash);
+        }
+        if !dry_run && !already_present {
             let mut temporary = tempfile::NamedTempFile::new_in(&destination)
                 .map_err(|e| error(format!("Cannot create temporary font file: {e}")))?;
             let mut input = fs::File::open(&source)
@@ -425,6 +452,8 @@ fn collect_with_requests(
         });
     }
     Ok(FontCollectionResult {
+        dry_run,
+        would_copy,
         subtitle_path: subtitle.display().to_string(),
         destination_path: destination.display().to_string(),
         required_fonts,
@@ -433,13 +462,17 @@ fn collect_with_requests(
     })
 }
 
-pub fn collect_fonts(subtitle: &str, destination: Option<&str>) -> Result<FontCollectionResult> {
+pub fn collect_fonts(
+    subtitle: &str,
+    destination: Option<&str>,
+    dry_run: bool,
+) -> Result<FontCollectionResult> {
     let (subtitle, requests) = load_requests(Path::new(subtitle))?;
     #[cfg(windows)]
     let faces = windows::installed_fonts(&requests)?;
     #[cfg(not(windows))]
     let faces = installed_fonts(&requests)?;
-    collect_with_requests(subtitle, destination, &requests, &faces)
+    collect_with_requests(subtitle, destination, &requests, &faces, dry_run)
 }
 
 #[derive(Clone, Default)]
@@ -667,6 +700,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn preview_reserves_conflicting_names_without_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("absent");
+        let mut planned = BTreeMap::new();
+        let (first, present) =
+            destination_for(&dest, "Face", "ttf", "111111111111", &planned).unwrap();
+        assert!(!present);
+        planned.insert(first, "111111111111".to_owned());
+        let (second, present) =
+            destination_for(&dest, "Face", "ttf", "222222222222", &planned).unwrap();
+        assert_eq!(second, dest.join("Face-222222222222.ttf"));
+        assert!(!present);
+        assert!(!dest.exists());
+    }
+
+    #[test]
     fn copies_original_font_and_reports_coverage_and_missing_variants() {
         let dir = tempfile::tempdir().unwrap();
         let subtitle = dir.path().join("working.ass");
@@ -682,7 +731,17 @@ mod tests {
             charset: "41-42".into(),
             path: lato.clone(),
         }];
+        let preview = || {
+            let (path, requests) = load_requests(&subtitle).unwrap();
+            collect_with_requests(path, None, &requests, &faces, true).unwrap()
+        };
+        let plan = preview();
+        assert!(plan.dry_run);
+        assert_eq!(plan.would_copy.len(), 1);
+        assert!(!dir.path().join("fonts").exists());
         let first = collect_with_faces(&subtitle, None, &faces).unwrap();
+        assert_eq!(plan.warnings.len(), first.warnings.len());
+        assert!(preview().would_copy.is_empty());
         assert_eq!(first.required_fonts, vec!["Lato"]);
         assert_eq!(first.files.len(), 1);
         assert_eq!(
@@ -745,7 +804,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let subtitle = dir.path().join("working.ass");
         fs::write(&subtitle, "[V4+ Styles]\nFormat: Name, Fontname, Bold, Italic\nStyle: Default,Lato,-1,0\n[Events]\nFormat: Start, End, Style, Text\nDialogue: 0:00:01.00,0:00:02.00,Default,Hello é\n").unwrap();
-        let result = collect_fonts(subtitle.to_str().unwrap(), None).unwrap();
+        let result = collect_fonts(subtitle.to_str().unwrap(), None, false).unwrap();
         assert_eq!(result.required_fonts, vec!["Lato"]);
         assert_eq!(result.files.len(), 1);
         assert!(result.warnings.is_empty(), "unexpected font warnings");
@@ -848,7 +907,7 @@ mod windows_font_tests {
             "[V4+ Styles]\nFormat: Name, Fontname, Bold, Italic\nStyle: Default,Segoe UI,0,0\nStyle: Missing,Aegisub.MCP Font That Does Not Exist,0,0\n[Events]\nFormat: Start, End, Style, Text\nDialogue: 0:00:01.00,0:00:02.00,Default,A\n",
         )
         .unwrap();
-        let first = collect_fonts(subtitle.to_str().unwrap(), None).unwrap();
+        let first = collect_fonts(subtitle.to_str().unwrap(), None, false).unwrap();
         assert_eq!(first.files.len(), 1);
         assert!(first.warnings.iter().any(|warning| {
             warning.kind == "missing_font"
@@ -858,7 +917,7 @@ mod windows_font_tests {
             fs::read(&first.files[0].source_path).unwrap(),
             fs::read(&first.files[0].destination_path).unwrap()
         );
-        let second = collect_fonts(subtitle.to_str().unwrap(), None).unwrap();
+        let second = collect_fonts(subtitle.to_str().unwrap(), None, false).unwrap();
         assert!(second.files[0].already_present);
     }
 }

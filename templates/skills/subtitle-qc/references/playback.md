@@ -25,7 +25,8 @@ Use the exact subtitle revision and a matching video. Disable duplicate subtitle
 
 - Check font families, variants, inline overrides, style resets, and visible glyphs. Verify accented letters, symbols, and other scripts that occur in the file.
 - Distinguish declared fonts, installed fonts, packaged fonts, and the faces that the renderer actually selects. A local fallback can hide a missing attachment.
-- `collect_fonts` copies files. Use it only when the request includes collection. For a read-only audit, inspect existing inventories, renderer logs, or package contents.
+- If supported, use `collect_fonts` with `dry_run: true` for an audit. Check coverage warnings and planned copies.
+  If the tool lacks this option, inspect renderer logs or existing inventories. Copy fonts only for authorized collection.
 - If delivery includes a container, verify the intended episode, subtitle tracks, languages, titles, default and forced flags, attachments, and playback selection. Check the actual packaged subtitle when possible. A loose ASS file alone cannot establish package correctness.
 - Check any required secondary track independently. Verify timing, content, and track separation. Do not create a missing track or treat an optional absence as a defect.
 

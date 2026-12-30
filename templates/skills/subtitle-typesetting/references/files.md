@@ -11,8 +11,8 @@ Use the shared [MCP file guide](../../../references/mcp.md) for registration, re
    If internal tags prevent group replacement, inspect each editable member separately. Preserve each layer's formatting.
 5. Record the revision, IDs, intervals, dependencies, and intended field changes.
 
-Use the `layer` filter to check a known ASS layer. For unknown values, read the local ASS without writing.
-Follow each `Format:` declaration. Check `Layer`, `Name`, margins, and `Effect` on the corresponding `Dialogue:` record.
+Request `include_metadata: true` to check layer, actor name, margins, and effect. Use `layer` to isolate a known layer.
+If metadata is unavailable, read the local ASS without writing. Follow the declared `Format:` order.
 
 For an inspection or proposal, stop before registration. Return the observed facts and any unverified assumptions.
 
@@ -30,7 +30,7 @@ For an inspection or proposal, stop before registration. Return the observed fac
 | Edit existing tags or event properties | `update_ass_events` with `path`, `expected_revision`, and `patches`. Include each `id` once. Send only changed fields. |
 | Add an authorized text component | `create_ass_events` with `destination_path`, `expected_revision`, and `events`. Each event requires `start`, `end`, and `text`. Use ASS times in `h:mm:ss.cc`. |
 | Insert approved replacement wording while preserving an eligible effect | `replace_text` with `path`, `expected_revision`, `id`, and `visible_text`. For `replace_text_batch`, put each `id` and `visible_text` pair in `edits`. |
-| Inspect and copy fonts for an explicit delivery request | `collect_fonts` with `ass_path` and optional `destination_path`. This operation writes files. Skip it during read-only checks. |
+| Inspect and copy fonts for an explicit delivery request | `collect_fonts` with `ass_path` and optional `destination_path`. For inspection alone, require support for `dry_run: true` and set it explicitly. |
 
 For a visible-text replacement, keep all numbered markers exactly once and in order. Match each styled span to the intended words.
 
