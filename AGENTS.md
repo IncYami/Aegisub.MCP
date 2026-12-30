@@ -84,7 +84,7 @@ Use these terms consistently. Preserve literal ASS field names and API identifie
 - `src/subtitle/ass_lines.rs` reads `Dialogue` fields in the declared order for audits and structural edits.
 - `src/subtitle/ass_mutation.rs` updates, deletes, moves, and restores events and versions under revision checks.
 - `src/subtitle/audit.rs` compares exact ASS revisions and reports policy violations without writing.
-- `src/subtitle/font_collect.rs` checks styles, inline tags, installed faces, variants, and glyph coverage. It copies original files without overwriting existing files. Do not convert fonts, create subsets, or split collections.
+- `src/subtitle/font_collect.rs` checks styles, inline tags, installed faces, variants, and glyph coverage. Use DirectWrite on Windows and Fontconfig on other platforms. It copies original files without overwriting existing files. Do not convert fonts, create subsets, or split collections.
 - `src/subtitle/timing.rs` analyzes CFR and VFR timelines and shot boundaries. It can use `ffprobe` and `ffmpeg` and cache results in `.keyframes/`. It applies reviewed timing patches atomically to registered ASS files.
 
 ## Subtitle integrity

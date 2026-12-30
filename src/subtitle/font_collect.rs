@@ -1,13 +1,17 @@
 use super::{CollectedFontFile, Document, FontCollectionResult, FontWarning, Result, error};
 use sha2::{Digest, Sha256};
+#[cfg(not(windows))]
+use std::process::Command;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
-    process::Command,
     sync::Mutex,
 };
+
+#[cfg(windows)]
+mod windows;
 
 static FONT_LOCK: Mutex<()> = Mutex::new(());
 
@@ -26,7 +30,8 @@ fn normalized_name(name: &str) -> String {
     name.trim().trim_start_matches('@').to_lowercase()
 }
 
-fn installed_fonts() -> Result<Vec<FontFace>> {
+#[cfg(not(windows))]
+fn installed_fonts(_requests: &[FontRequest]) -> Result<Vec<FontFace>> {
     let output = Command::new("fc-list")
         .args([
             "-f",
@@ -229,11 +234,7 @@ fn destination_for(
     Ok((alternate, false))
 }
 
-fn collect_with_faces(
-    subtitle: &Path,
-    destination: Option<&str>,
-    faces: &[FontFace],
-) -> Result<FontCollectionResult> {
+fn load_requests(subtitle: &Path) -> Result<(PathBuf, Vec<FontRequest>)> {
     let subtitle = fs::canonicalize(subtitle)
         .map_err(|e| error(format!("Cannot resolve ASS subtitle: {e}")))?;
     if !subtitle
@@ -244,7 +245,25 @@ fn collect_with_faces(
         return Err(error("Font collection requires an .ass subtitle"));
     }
     let document = Document::open(&subtitle)?;
-    let requests = requests(&document)?;
+    Ok((subtitle, requests(&document)?))
+}
+
+#[cfg(test)]
+fn collect_with_faces(
+    subtitle: &Path,
+    destination: Option<&str>,
+    faces: &[FontFace],
+) -> Result<FontCollectionResult> {
+    let (subtitle, requests) = load_requests(subtitle)?;
+    collect_with_requests(subtitle, destination, &requests, faces)
+}
+
+fn collect_with_requests(
+    subtitle: PathBuf,
+    destination: Option<&str>,
+    requests: &[FontRequest],
+    faces: &[FontFace],
+) -> Result<FontCollectionResult> {
     if requests.is_empty() {
         return Err(error("ASS subtitle does not declare or use any fonts"));
     }
@@ -257,7 +276,7 @@ fn collect_with_faces(
     let mut selected = BTreeMap::<PathBuf, (String, String)>::new();
     let mut warnings = Vec::new();
     let mut missing = BTreeSet::new();
-    for request in &requests {
+    for request in requests {
         let wanted = normalized_name(&request.font);
         let matches = faces
             .iter()
@@ -313,7 +332,7 @@ fn collect_with_faces(
                     "coverage_unavailable",
                     &request.font,
                     format!(
-                        "fontconfig did not provide usable character coverage for {}",
+                        "The font backend did not provide usable character coverage for {}",
                         chosen.output_name
                     ),
                 )),
@@ -415,8 +434,12 @@ fn collect_with_faces(
 }
 
 pub fn collect_fonts(subtitle: &str, destination: Option<&str>) -> Result<FontCollectionResult> {
-    let faces = installed_fonts()?;
-    collect_with_faces(Path::new(subtitle), destination, &faces)
+    let (subtitle, requests) = load_requests(Path::new(subtitle))?;
+    #[cfg(windows)]
+    let faces = windows::installed_fonts(&requests)?;
+    #[cfg(not(windows))]
+    let faces = installed_fonts(&requests)?;
+    collect_with_requests(subtitle, destination, &requests, &faces)
 }
 
 #[derive(Clone, Default)]
@@ -773,5 +796,69 @@ mod tests {
                 fs::read(file.destination_path).unwrap()
             );
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_font_tests {
+    use super::*;
+
+    #[test]
+    fn discovers_windows_font_metadata_coverage_and_copies_idempotently() {
+        let request = FontRequest {
+            font: "Segoe UI".to_owned(),
+            bold: false,
+            italic: false,
+            chars: ['A', '\u{10ffff}'].into_iter().collect(),
+        };
+        let bold_request = FontRequest {
+            font: "Segoe UI".to_owned(),
+            bold: true,
+            italic: false,
+            chars: ['A'].into_iter().collect(),
+        };
+        let faces = windows::installed_fonts(&[request.clone(), bold_request.clone()]).unwrap();
+        let regular_matches = faces
+            .iter()
+            .filter(|face| face.names.iter().any(|name| name == "segoe ui"))
+            .collect::<Vec<_>>();
+        assert!(
+            !regular_matches.is_empty(),
+            "Segoe UI must be installed on Windows"
+        );
+        let face = select_face(&request, &regular_matches);
+        assert!(!face.italic);
+        assert_eq!(missing_glyphs(&request, face), Some(vec!['\u{10ffff}']));
+        let bold_matches = faces
+            .iter()
+            .filter(|face| face.names.iter().any(|name| name == "segoe ui"))
+            .collect::<Vec<_>>();
+        let bold_face = select_face(&bold_request, &bold_matches);
+        assert!(bold_face.weight >= 200);
+        assert_eq!(bold_face.italic, bold_request.italic);
+        assert!(
+            bold_face.names.iter().any(|name| name == "segoe ui bold"),
+            "the bold full name must be available"
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let subtitle = dir.path().join("working.ass");
+        fs::write(
+            &subtitle,
+            "[V4+ Styles]\nFormat: Name, Fontname, Bold, Italic\nStyle: Default,Segoe UI,0,0\nStyle: Missing,Aegisub.MCP Font That Does Not Exist,0,0\n[Events]\nFormat: Start, End, Style, Text\nDialogue: 0:00:01.00,0:00:02.00,Default,A\n",
+        )
+        .unwrap();
+        let first = collect_fonts(subtitle.to_str().unwrap(), None).unwrap();
+        assert_eq!(first.files.len(), 1);
+        assert!(first.warnings.iter().any(|warning| {
+            warning.kind == "missing_font"
+                && warning.font_name == "Aegisub.MCP Font That Does Not Exist"
+        }));
+        assert_eq!(
+            fs::read(&first.files[0].source_path).unwrap(),
+            fs::read(&first.files[0].destination_path).unwrap()
+        );
+        let second = collect_fonts(subtitle.to_str().unwrap(), None).unwrap();
+        assert!(second.files[0].already_present);
     }
 }

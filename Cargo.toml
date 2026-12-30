@@ -1,6 +1,6 @@
 [package]
 name = "aegisub-mcp"
-version = "0.11.1"
+version = "0.12.0"
 edition = "2024"
 
 [dependencies]
@@ -14,3 +14,4 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+windows = { version = "0.62.2", features = ["Win32_Graphics_DirectWrite"] }
