@@ -26,7 +26,15 @@ pub struct TypesettingArgs {
     pub ass_path: String,
     pub expected_revision: String,
     pub event_id: usize,
-    pub target: TargetRect,
+    /// Use a known rectangle in PlayRes units or supply video_path for detection.
+    pub target: Option<TargetRect>,
+    pub video_path: Option<String>,
+    /// Optional 1-based candidate ID from the same video and sample.
+    pub region_id: Option<usize>,
+    /// Sample within the event on the subtitle timeline. Defaults to the midpoint.
+    pub sample_ms: Option<u64>,
+    #[serde(default)]
+    pub offset_ms: i64,
     /// For create only, allow a narrower width if no font size fits. Use 90 to 100 percent.
     pub min_scale_x: Option<u32>,
     pub min_font_size: Option<u32>,
@@ -57,7 +65,9 @@ pub struct TypesettingResult {
     pub revision: String,
     pub event_id: usize,
     pub mode: TypesettingMode,
-    pub target: TargetRect,
+    pub target: Option<TargetRect>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detection: Option<super::detection::Detection>,
     pub bounds: Option<PixelRect>,
     pub fits: bool,
     pub sample_ms: u64,
@@ -182,14 +192,6 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         return Err(error("Only create accepts min_scale_x from 90 to 100"));
     }
     let size = super::frames::play_res(&doc.content)?;
-    let t = &args.target;
-    if t.width == 0
-        || t.height == 0
-        || t.x.saturating_add(t.width) > size.0
-        || t.y.saturating_add(t.height) > size.1
-    {
-        return Err(error("Target must fit inside PlayRes"));
-    }
     let lines = super::ass_lines::dialogue_lines(&doc.content)?;
     if lines.len() != doc.events.len() {
         return Err(error("Inconsistent ASS event layout"));
@@ -204,7 +206,63 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     if start >= end {
         return Err(error("Expected a positive event duration"));
     }
-    let sample_ms = start + (end - start) / 2;
+    let sample_ms = args.sample_ms.unwrap_or(start + (end - start) / 2);
+    if !(start..end).contains(&sample_ms) {
+        return Err(error("Choose sample_ms inside the event"));
+    }
+    if args.target.is_some() == args.video_path.is_some() {
+        return Err(error("Supply either target or video_path"));
+    }
+    if args.video_path.is_none() && (args.region_id.is_some() || args.offset_ms != 0) {
+        return Err(error("region_id and offset_ms require video_path"));
+    }
+    if args.video_path.is_some() && matches!(args.mode, TypesettingMode::Adapt) {
+        return Err(error("Use a confirmed target for explicit adaptation"));
+    }
+    if matches!(args.mode, TypesettingMode::Create) && event.raw_text.contains(['{', '}']) {
+        return Err(error(
+            "Create requires plain text. Preserve existing compositions",
+        ));
+    }
+    let detection = args
+        .video_path
+        .as_deref()
+        .map(|video| {
+            super::detection::detect(video, sample_ms, args.offset_ms, size, args.region_id)
+        })
+        .transpose()?;
+    let selected = detection.as_ref().and_then(|d| d.selected());
+    let Some(t) = args.target.as_ref().or_else(|| selected.map(|s| &s.target)) else {
+        if Document::open(path)?.revision != doc.revision {
+            return Err(error("Revision changed during detection"));
+        }
+        let message = if detection.as_ref().is_some_and(|d| d.candidates.is_empty()) {
+            "No text region found. Try another sample or supply a target."
+        } else {
+            "Check the candidates. Supply region_id for the same sample or a manual target."
+        };
+        return Ok(TypesettingResult {
+            revision: doc.revision,
+            event_id: event.id,
+            mode: args.mode,
+            target: None,
+            detection,
+            fits: false,
+            clipping_risk: false,
+            sample_ms,
+            bounds: None,
+            proposal: None,
+            overlaps: vec![],
+            warnings: vec![message.into()],
+        });
+    };
+    if t.width == 0
+        || t.height == 0
+        || t.x.saturating_add(t.width) > size.0
+        || t.y.saturating_add(t.height) > size.1
+    {
+        return Err(error("Target must fit inside PlayRes"));
+    }
     let draw = |id, raw: &str, time| {
         super::render::render(
             None,
@@ -237,7 +295,11 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             .iter()
             .find(|s| s.name.eq_ignore_ascii_case(&event.style))
             .ok_or_else(|| error("Missing event style"))?;
-        let (prefix, tag, suffix, original) = candidate(&event.raw_text, t, args.mode)?;
+        let (mut prefix, tag, suffix, original) = candidate(&event.raw_text, t, args.mode)?;
+        if let Some(sign) = selected {
+            prefix.push_str(&sign.ass_tags);
+            warnings.push("The source lettering remains visible. Check the composite before applying this proposal.".into());
+        }
         let mut lo = args.min_font_size.unwrap_or((size.1 / 45).max(8));
         let mut hi = args.max_font_size.unwrap_or((t.height * 2).min(512));
         if lo == 0 || lo > 1024 || hi > 1024 || args.max_font_size.is_some() && lo > hi {
@@ -356,9 +418,10 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         revision: doc.revision,
         event_id: event.id,
         mode: args.mode,
-        target: args.target.clone(),
+        target: Some(t.clone()),
         fits: bounds.as_ref().is_some_and(fits),
         clipping_risk: bounds.as_ref().is_none_or(|b| edge(b, size)),
+        detection,
         sample_ms,
         bounds,
         proposal,
@@ -403,12 +466,16 @@ mod tests {
             expected_revision: revision.clone(),
             event_id: 1,
             mode: TypesettingMode::Create,
-            target: TargetRect {
+            video_path: None,
+            region_id: None,
+            offset_ms: 0,
+            sample_ms: None,
+            target: Some(TargetRect {
                 x: 40,
                 y: 40,
                 width: 240,
                 height: 80,
-            },
+            }),
             min_font_size: Some(24),
             max_font_size: Some(24),
             min_scale_x: None,

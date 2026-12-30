@@ -18,9 +18,13 @@ For an inspection or proposal, stop before registration. Return the observed fac
 
 ## Fit a new sign
 
-1. Start with a timed event and approved plain text. Confirm a target rectangle from the scene or a supplied layout.
-2. Call `analyze_typesetting` with `ass_path`, `expected_revision`, `event_id`, and `target` (x, y, width, height in PlayRes units).
-3. Use `create` for a new single line. Set optional `min_font_size` and `max_font_size` for the design. Keep the existing style.
+1. Start with a timed event and approved plain text. Call `analyze_typesetting` with `ass_path`, `expected_revision`, and `event_id`.
+2. Supply `target` (x, y, width, height in PlayRes units) or `video_path` for local detection.
+   Use the matching cut and `offset_ms`. To change the midpoint sample, set `sample_ms` inside the event.
+   Check `detection.candidates` for position, color and tilt. A score cannot identify a sign by meaning.
+   If several rows match, confirm the sign before supplying `region_id` for the same sample.
+   If detection fails, try another sample or supply a manual rectangle.
+3. Use `create` for a new single line. Set optional `min_font_size` and `max_font_size` for the design. Keep the existing style. Check the proposed color and rotation. The original lettering remains visible.
 4. Check bounds, clipping risk, overlaps, and warnings. The default `inspect` mode measures without proposing edits.
 5. Only for an explicit resize, use `adapt` on a simple positioned sign. Preserve existing designs during translation.
 6. For an authorized change, pass only the proposed `id` and `raw_text` to `update_ass_events`. Verify the saved composite.

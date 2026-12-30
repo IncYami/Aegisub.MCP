@@ -371,7 +371,32 @@ The default `inspect` mode measures visible pixels at the midpoint. `create` cen
 For new signs only, set `min_scale_x` from 90 to 100 to allow horizontal compression at the minimum font size.
 Only use `adapt` for an explicit resize of a simple positioned sign. It preserves placement and can reduce font size.
 During translation, retain existing master compositions. Never run fitting automatically.
-The tool does not detect signs, remove background text, or track motion.
+### Detect sign regions locally
+
+For a new sign without a known rectangle, supply `video_path` instead of `target`. Use the matching cut.
+The tool decodes one frame without subtitles. It groups contrasting strokes into candidate rows. No image goes to a model.
+The default sample is the event midpoint. Set `sample_ms` inside the event to choose another frame.
+The video seek time equals `sample_ms` plus `offset_ms`.
+
+```json
+{
+  "ass_path": "episode.ass",
+  "expected_revision": "<current revision>",
+  "event_id": 12,
+  "video_path": "episode.mkv",
+  "mode": "create"
+}
+```
+
+Review `detection.candidates` and `selected_id`. Each candidate gives a PlayRes rectangle, clockwise angle, foreground and background RGB values, contrast ratio and heuristic score.
+The score is not a probability. The detector reports up to 12 candidates. It selects a single candidate only if its score reaches 0.80 and contrast reaches 2.
+If the selection is ambiguous, use a 1-based `region_id` with the same video and sample. If detection fails, supply a manual rectangle.
+In `create` mode, the proposal uses the estimated foreground color and tilt. Inspect the result before applying it.
+For `adapt`, supply a confirmed manual rectangle. Retain master compositions during translation.
+
+Use this detector for static, high-contrast, near-horizontal lettering. Patterns can look like letters.
+Vertical text, perspective, fragmented glyphs, and textured backgrounds can cause errors.
+The tool does not recognize words, erase original lettering, or track motion.
 Bounds and fit describe the proposal when present. Overlap checks sample isolated masks at the midpoint of each shared interval, up to 12 other events.
 Check warnings and the full composite before delivery. Only apply approved `id` and `raw_text` through `update_ass_events`. Render the new revision again.
 
