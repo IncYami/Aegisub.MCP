@@ -39,6 +39,8 @@ pub struct TypesettingArgs {
     pub mask_target: Option<TargetRect>,
     /// Optional 1-based candidate ID from the same video and sample.
     pub region_id: Option<usize>,
+    /// Inspect static masks for several confirmed IDs at the same sample. Set generate_mask.
+    pub region_ids: Option<Vec<usize>>,
     /// Sample within the event on the subtitle timeline. Defaults to the midpoint.
     pub sample_ms: Option<u64>,
     #[serde(default)]
@@ -80,6 +82,8 @@ pub struct TypesettingResult {
     pub motion: Option<super::motion::Report>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mask: Option<super::mask_plan::Proposal>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub masks: std::collections::BTreeMap<usize, super::mask_plan::Proposal>,
     pub bounds: Option<PixelRect>,
     pub fits: bool,
     pub sample_ms: u64,
@@ -132,6 +136,22 @@ fn isolated(doc: &Document, lines: &[super::ass_lines::AssLine], id: usize, raw:
     out
 }
 
+fn uppercase_visible_text(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' && matches!(chars.peek(), Some('h' | 'n' | 'N')) {
+            output.push(ch);
+            if let Some(escaped) = chars.next() {
+                output.push(escaped);
+            }
+        } else {
+            output.extend(ch.to_uppercase());
+        }
+    }
+    output
+}
+
 fn candidate(
     raw: &str,
     target: &TargetRect,
@@ -150,7 +170,7 @@ fn candidate(
         return Ok((
             format!("{{\\an5\\pos({x},{y})\\q2"),
             "\\fs",
-            format!("}}{raw}"),
+            format!("}}{}", uppercase_visible_text(raw)),
             None,
         ));
     }
@@ -179,11 +199,16 @@ fn candidate(
         return Ok((
             format!("{{{}", &tags[..size.start()]),
             "",
-            format!("{}}}{text}", &tags[size.end()..]),
+            format!("{}}}{}", &tags[size.end()..], uppercase_visible_text(text)),
             Some(original.floor() as u32),
         ));
     }
-    Ok((format!("{{{tags}"), "\\fs", format!("}}{text}"), None))
+    Ok((
+        format!("{{{tags}"),
+        "\\fs",
+        format!("}}{}", uppercase_visible_text(text)),
+        None,
+    ))
 }
 
 fn largest<T>(
@@ -204,6 +229,19 @@ fn largest<T>(
         }
     }
     Ok(best)
+}
+
+fn validate_ids(ids: &[usize], limit: usize) -> Result<()> {
+    if ids.is_empty()
+        || ids.len() > limit
+        || ids
+            .iter()
+            .enumerate()
+            .any(|(i, id)| *id == 0 || *id > limit || ids[..i].contains(id))
+    {
+        return Err(error("Supply distinct region_ids from the current sample"));
+    }
+    Ok(())
 }
 
 pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
@@ -242,6 +280,20 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     if !(start..end).contains(&sample_ms) {
         return Err(error("Choose sample_ms inside the event"));
     }
+    if let Some(ids) = &args.region_ids {
+        if !args.generate_mask
+            || !matches!(args.mode, TypesettingMode::Inspect)
+            || args.track_motion
+            || args.region_id.is_some()
+            || args.mask_target.is_some()
+            || args.target.is_some()
+        {
+            return Err(error(
+                "Use region_ids only for static mask inspection with video_path and generate_mask. Omit region_id, target and mask_target",
+            ));
+        }
+        validate_ids(ids, super::detection::MAX_REGIONS)?;
+    }
     if args.mask_target.is_some() && !args.generate_mask {
         return Err(error("mask_target requires generate_mask"));
     }
@@ -273,7 +325,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             "Tracking requires video_path and cannot use min_scale_x",
         ));
     }
-    let (detection, frame) = match args.video_path.as_deref() {
+    let (mut detection, frame) = match args.video_path.as_deref() {
         None => (None, None),
         Some(video) if args.target.is_some() => (
             None,
@@ -285,16 +337,46 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             (Some(d), Some(f))
         }
     };
+    let mut masks = std::collections::BTreeMap::new();
+    let mut warnings = Vec::new();
+    if let Some(ids) = &args.region_ids {
+        let d = detection
+            .as_mut()
+            .ok_or_else(|| error("Batch inspection requires video detection"))?;
+        validate_ids(ids, d.candidates.len())?;
+        d.selected_id = None;
+        let mut cache = std::collections::BTreeMap::new();
+        for &id in ids {
+            let plan = super::mask_plan::Request {
+                video: args.video_path.as_deref().unwrap(),
+                offset: args.offset_ms,
+                size,
+                interval: (start, end),
+                anchor: sample_ms,
+                source: &d.candidates[id - 1].target,
+                motion: None,
+            };
+            match plan.propose(frame.as_ref().unwrap(), &mut cache)? {
+                Ok(mask) => {
+                    masks.insert(id, mask);
+                }
+                Err(reason) => warnings.push(format!("Region {id}: no mask proposed. {reason}")),
+            }
+        }
+    }
     let selected = detection.as_ref().and_then(|d| d.selected());
     let Some(t) = args.target.as_ref().or_else(|| selected.map(|s| &s.target)) else {
         if Document::open(path)?.revision != doc.revision {
             return Err(error("Revision changed during detection"));
         }
-        let message = if detection.as_ref().is_some_and(|d| d.candidates.is_empty()) {
+        let message = if args.region_ids.is_some() {
+            "Check each returned mask against the source. Fit translated lettering separately."
+        } else if detection.as_ref().is_some_and(|d| d.candidates.is_empty()) {
             "No text region found. Try another sample or supply a target."
         } else {
             "Check the candidates. Supply region_id for the same sample or a manual target."
         };
+        warnings.push(message.into());
         return Ok(TypesettingResult {
             revision: doc.revision,
             event_id: event.id,
@@ -309,7 +391,8 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             bounds: None,
             proposal: None,
             overlaps: vec![],
-            warnings: vec![message.into()],
+            warnings,
+            masks,
         });
     };
     if t.width == 0
@@ -337,7 +420,6 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     } else {
         None
     };
-    let mut warnings = Vec::new();
     let mut mask = None;
     if args.generate_mask {
         let source = args.mask_target.as_ref().unwrap_or(t);
@@ -357,7 +439,10 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             source,
             motion: motion.as_ref(),
         };
-        match plan.propose(frame.as_ref().unwrap())? {
+        match plan.propose(
+            frame.as_ref().unwrap(),
+            &mut std::collections::BTreeMap::new(),
+        )? {
             Ok(value) => {
                 mask = Some(value);
                 warnings.push("Preview the mask below the lettering. Check nearby artwork and unsampled frames before use.".into());
@@ -379,6 +464,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     let mut pixels = draw(event.id, &event.raw_text, sample_ms)?;
     let mut bounds = alpha_bounds(&pixels);
     let mut proposal = None;
+    let mut fit_failed = false;
     let fits = |b: &PixelRect| within(b, t) && !edge(b, size);
     if !matches!(args.mode, TypesettingMode::Inspect) {
         let data = super::global::parse(&doc.content);
@@ -409,7 +495,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
                 warnings.push("The source lettering remains visible. Check the composite before applying this proposal.".into());
             }
         }
-        let lo = args.min_font_size.unwrap_or((size.1 / 45).max(8));
+        let mut lo = args.min_font_size.unwrap_or((size.1 / 45).max(8));
         let mut hi = args.max_font_size.unwrap_or((t.height * 2).min(512));
         if lo == 0 || lo > 1024 || hi > 1024 || args.max_font_size.is_some() && lo > hi {
             return Err(error("Use font sizes from 1 to 1024 in ascending order"));
@@ -426,9 +512,17 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
                         .map(|n| n.floor() as u32)
                 })
                 .ok_or_else(|| error("Missing original font size"))?;
+            if args.min_font_size.is_none() && prior > 0 {
+                lo = lo.min(prior);
+            }
             hi = hi.min(prior);
         }
-        if !adapt || !bounds.as_ref().is_some_and(fits) {
+        let needs_case = event
+            .raw_text
+            .rsplit('}')
+            .next()
+            .is_some_and(|s| uppercase_visible_text(s) != s);
+        if !adapt || needs_case || !bounds.as_ref().is_some_and(fits) {
             let minimum = lo;
             let trial = |font_size: u32, scale_x: Option<u32>| -> Result<Option<_>> {
                 let scale = scale_x.map(|x| format!("\\fscx{x}")).unwrap_or_default();
@@ -491,6 +585,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
                 bounds = Some(b);
                 pixels = img;
             } else {
+                fit_failed = true;
                 warnings.push("No safe fit in the requested size range".into());
             }
         }
@@ -546,12 +641,10 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         event_id: event.id,
         mode: args.mode,
         target: Some(t.clone()),
-        fits: bounds.as_ref().is_some_and(fits)
-            && (motion.is_none()
-                || matches!(args.mode, TypesettingMode::Inspect)
-                || proposal.is_some()),
+        fits: !fit_failed && bounds.as_ref().is_some_and(fits),
         motion,
         mask,
+        masks,
         clipping_risk: bounds.as_ref().is_none_or(|b| edge(b, size)),
         detection,
         sample_ms,
@@ -565,6 +658,14 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn batch_ids_must_match_distinct_regions() {
+        for ids in [vec![], vec![0], vec![2, 2], vec![1, 4]] {
+            assert!(validate_ids(&ids, 3).is_err());
+        }
+        assert!(validate_ids(&[3, 1], 3).is_ok());
+    }
+
     #[test]
     fn libass_fits_a_new_sign_without_changing_the_script() {
         use crate::subtitle::{AssTemplateOptions, create_ass};
@@ -603,6 +704,7 @@ mod tests {
             generate_mask: false,
             mask_target: None,
             region_id: None,
+            region_ids: None,
             offset_ms: 0,
             sample_ms: None,
             target: Some(TargetRect {
@@ -617,7 +719,7 @@ mod tests {
         };
         let report = analyze_typesetting(args).unwrap();
         assert!(report.fits);
-        assert!(report.proposal.unwrap().raw_text.ends_with("}Cafe"));
+        assert!(report.proposal.unwrap().raw_text.ends_with("}CAFE"));
         let frames=crate::subtitle::render_frames(serde_json::from_value(serde_json::json!({
             "ass_path":path,"expected_revision":revision,"mode":"subtitles","timestamps_ms":[199,200,800],"include_images":true
         })).unwrap()).unwrap();
@@ -653,8 +755,25 @@ mod tests {
         assert!(candidate(sign, &t, TypesettingMode::Create).is_err());
         assert!(candidate(r"{\move(1,2,3,4)}Cafe", &t, TypesettingMode::Adapt).is_err());
         let (a, b, c, _) = candidate(sign, &t, TypesettingMode::Adapt).unwrap();
-        assert_eq!(format!("{a}{b}18{c}"), sign.replace("24", "18"));
-        let (a, b, c, _) = candidate("Cafe", &t, TypesettingMode::Create).unwrap();
-        assert_eq!(format!("{a}{b}18{c}"), r"{\an5\pos(80,50)\q2\fs18}Cafe");
+        assert_eq!(format!("{a}{b}18{c}"), r"{\pos(30,40)\fs18\bord2}CAFE");
+        let (a, b, c, _) = candidate(r"café\h da", &t, TypesettingMode::Create).unwrap();
+        assert_eq!(
+            format!("{a}{b}18{c}"),
+            r"{\an5\pos(80,50)\q2\fs18}CAFÉ\h DA"
+        );
+        let adapted = candidate(
+            r"{\pos(30,40)\fs24}ação\h teste",
+            &t,
+            TypesettingMode::Adapt,
+        )
+        .unwrap();
+        assert_eq!(
+            format!("{}{}18{}", adapted.0, adapted.1, adapted.2),
+            r"{\pos(30,40)\fs18}AÇÃO\h TESTE"
+        );
+        assert_eq!(
+            uppercase_visible_text(r"às\hvezes\Nação"),
+            r"ÀS\hVEZES\NAÇÃO"
+        );
     }
 }

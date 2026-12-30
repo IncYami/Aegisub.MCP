@@ -80,6 +80,7 @@ impl Request<'_> {
     pub(super) fn propose(
         &self,
         image: &RgbaImage,
+        cache: &mut std::collections::BTreeMap<u64, RgbaImage>,
     ) -> Result<std::result::Result<Proposal, &'static str>> {
         let (start, end) = self.interval;
         let (first, last) = match self.path() {
@@ -110,15 +111,23 @@ impl Request<'_> {
                 y: lerp(first.y, last.1),
                 ..first
             };
-            let frame = render::render(
-                Some(self.video),
-                None,
-                time,
-                self.offset,
-                image.width(),
-                image.height(),
-            )?;
-            let other = match mask::measure(&frame, &rect, self.size) {
+            // Static regions in one request share the same two extra samples.
+            // Release tracked samples as soon as each one has been checked.
+            if self.motion.is_some() {
+                cache.clear();
+            }
+            let frame = match cache.entry(time) {
+                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::btree_map::Entry::Vacant(e) => e.insert(render::render(
+                    Some(self.video),
+                    None,
+                    time,
+                    self.offset,
+                    image.width(),
+                    image.height(),
+                )?),
+            };
+            let other = match mask::measure(frame, &rect, self.size) {
                 Ok(c) => c,
                 Err(reason) => return Ok(Err(reason)),
             };

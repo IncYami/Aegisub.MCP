@@ -588,7 +588,7 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Measure one ASS sign. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Inspect candidates before selecting region_id. Set generate_mask with video_path to check a flat background and propose a separate ASS drawing. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
+        description = "Measure one ASS sign. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Check detection.rows for candidate IDs in spatial order. Select one region_id for fitting or pass region_ids with inspect and generate_mask for static masks. Create and adapt fit uppercase visible lettering. Set generate_mask with video_path to check a flat background and propose a separate ASS drawing. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
     )]
     fn analyze_typesetting(
         &self,

@@ -18,6 +18,10 @@ For an inspection or proposal, stop before registration. Return the observed fac
 
 ## Fit a new sign
 
+Use uppercase for visible sign text and titles before measuring them. Apply this rule to new and adapted signs.
+Preserve accents, punctuation, ASS escapes, override tags, font names, and vector paths. Keep dialogue and lyrics in their approved case.
+When you translate a master sign, retain its composition. Check the width again after conversion.
+
 1. Start with a timed event and approved plain text. Call `analyze_typesetting` with `ass_path`, `expected_revision`, and `event_id`.
 2. Supply `target` (x, y, width, height in PlayRes units) or `video_path` for local detection.
    Use the matching cut and `offset_ms`. To change the midpoint sample, set `sample_ms` inside the event.
@@ -66,6 +70,14 @@ For example, suppose event 42 contains `{\an5\pos(920,270)\bord2}EXIT`. The appr
 Use strings for `layer` and the margin fields. Use the exact existing style name. Preserve all timing unless the user authorizes an adjustment to the effect.
 
 Keep `\N`, `\n`, and `\h` in their original sequence by default. If the project permits a specific count change, set `allow_escape_changes: true` only on that patch. Use one physical line per event.
+
+### Check multiple labels
+
+Read `detection.rows` from top to bottom. Each row lists candidate IDs from left to right. Confirm the reading order against the image.
+For one sign, use `region_id`. For several static masks in the same interval, set `mode: "inspect"`, `generate_mask: true`, and `region_ids: [2, 5, 7]`.
+Use distinct IDs from the same video, sample, and offset. Omit `target`, `mask_target`, `region_id`, and `track_motion` for a batch.
+Read `masks` by region ID. Check warnings for omitted regions. The batch shares video samples and does not assign translated text.
+Fit each label separately. Keep unrelated units, heights, and artwork visible.
 
 ### Cover source lettering on a flat background
 

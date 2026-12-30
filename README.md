@@ -368,6 +368,7 @@ For a new sign, start with approved text in one timed ASS event. Call `analyze_t
 ```
 
 The default `inspect` mode measures visible pixels at the midpoint. `create` centers a plain single line and searches for a fitting font size.
+`create` and `adapt` measure uppercase visible lettering. `inspect` measures the original text. Keep ASS tags and escapes intact.
 For new signs only, set `min_scale_x` from 90 to 100 to allow horizontal compression at the minimum font size.
 Only use `adapt` for an explicit resize of a simple positioned sign. It preserves placement and can reduce font size.
 During translation, retain existing master compositions. Never run fitting automatically.
@@ -389,10 +390,16 @@ The video seek time equals `sample_ms` plus `offset_ms`.
 ```
 
 Review `detection.candidates` and `selected_id`. Each candidate gives a PlayRes rectangle, clockwise angle, foreground and background RGB values, contrast ratio and heuristic score.
-The score is not a probability. The detector reports up to 12 candidates. It selects a single candidate only if its score reaches 0.80 and contrast reaches 2.
+The score is not a probability. The detector reports up to 32 candidates. It selects a single candidate only if its score reaches 0.80 and contrast reaches 2.
 If the selection is ambiguous, use a 1-based `region_id` with the same video and sample. If detection fails, supply a manual rectangle.
 In `create` mode, the proposal uses the estimated foreground color and tilt. Inspect the result before applying it.
 For `adapt`, supply a confirmed manual rectangle. Retain master compositions during translation.
+
+Read `detection.rows` from top to bottom. Each row lists candidate IDs from left to right. Confirm the reading order against the image.
+For one sign, use `region_id`. For several static masks in the same interval, set `mode: "inspect"`, `generate_mask: true`, and `region_ids: [2, 5, 7]`.
+Use distinct IDs from the same video, sample, and offset. Omit `target`, `mask_target`, `region_id`, and `track_motion` for a batch.
+Read `masks` by region ID. Check warnings for omitted regions. The batch shares video samples and does not assign translated text.
+Fit each label separately. Keep unrelated units, heights, and artwork visible.
 
 Use this detector for static, high-contrast, near-horizontal lettering. Patterns can look like letters.
 Vertical text, perspective, fragmented glyphs, and textured backgrounds can cause errors.

@@ -23,6 +23,7 @@ mod mask_plan;
 mod motion;
 mod motion_fit;
 mod palette;
+mod panels;
 mod query;
 mod regions;
 mod render;

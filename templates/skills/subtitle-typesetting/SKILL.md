@@ -22,6 +22,10 @@ Report conflicts. Leave permanent entries unchanged.
 
 Before file work, read [MCP file operations](../../references/mcp.md), then use the [typesetting workflow](references/files.md). Read [cross-track context](../../references/context.md) when aligning subtitle tracks. For an ASS excerpt, return the requested tags or revised events directly. If the user requests only a proposal, do not apply it.
 
+Use uppercase for visible sign text and titles before measuring them. Apply this rule to new and adapted signs.
+Preserve accents, punctuation, ASS escapes, override tags, font names, and vector paths. Keep dialogue and lyrics in their approved case.
+When you translate a master sign, retain its composition. Check the width again after conversion.
+
 For translation alone, keep the master composition. Do not run automatic fitting.
 For new signs, use [local detection and fitting](references/files.md#fit-a-new-sign). Verify the selected region before applying changes. For motion in a single shot, follow [tracking](references/files.md#track-a-new-moving-sign).
 

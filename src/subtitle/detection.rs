@@ -1,8 +1,12 @@
 use super::{Result, error, palette, regions, render, typeset::TargetRect};
 use serde::Serialize;
 
+pub(super) const MAX_REGIONS: usize = 32;
+
 #[derive(Debug, Serialize)]
 pub struct Detection {
+    /// Candidate IDs for each aligned row, in spatial order.
+    pub rows: Vec<Vec<usize>>,
     video_time_ms: u64,
     canvas: [u32; 2],
     pub candidates: Vec<Sign>,
@@ -131,6 +135,7 @@ pub(super) fn signs(frame: &image::RgbaImage, size: (u32, u32)) -> Vec<Sign> {
     let mut output = Vec::new();
     let mut rows = regions::detect(frame);
     rows.sort_by(|a, b| b.score.total_cmp(&a.score));
+    let chart = rows.iter().filter(|r| r.score >= 0.999).count() >= 4;
     for r in rows.into_iter().take(48) {
         if r.width == 0
             || r.height == 0
@@ -145,6 +150,10 @@ pub(super) fn signs(frame: &image::RgbaImage, size: (u32, u32)) -> Vec<Sign> {
         let Some(p) = palette::estimate(&crop) else {
             continue;
         };
+        // Repeated labels provide stronger evidence than low-contrast strokes in the illustration.
+        if chart && r.score < 0.999 && p.contrast < 2.0 && r.height > frame.height() / 20 {
+            continue;
+        }
         let r = refine(frame, r, p.foreground);
         let (target, angle) = geometry(&r, canvas, size);
         let [red, green, blue] = p.foreground;
@@ -162,11 +171,34 @@ pub(super) fn signs(frame: &image::RgbaImage, size: (u32, u32)) -> Vec<Sign> {
             contrast: (p.contrast * 100.).round() / 100.,
             ass_tags: tags,
         });
-        if output.len() == 12 {
+        if output.len() == MAX_REGIONS {
             break;
         }
     }
     output
+}
+
+fn aligned_rows(signs: &[Sign]) -> Vec<Vec<usize>> {
+    let mut sorted: Vec<_> = signs.iter().collect();
+    sorted.sort_by_key(|s| (s.target.y, s.target.x));
+    let mut groups: Vec<Vec<usize>> = vec![];
+    for s in sorted {
+        let t = &s.target;
+        let group = groups.iter_mut().rev().find(|ids| {
+            let a = &signs[ids[0] - 1].target;
+            let smaller = a.height.min(t.height);
+            a.y.abs_diff(t.y) <= smaller / 3 && a.height.max(t.height) <= smaller * 2
+        });
+        if let Some(g) = group {
+            g.push(s.id)
+        } else {
+            groups.push(vec![s.id])
+        }
+    }
+    for g in &mut groups {
+        g.sort_by_key(|&id| signs[id - 1].target.x);
+    }
+    groups
 }
 
 impl Detection {
@@ -203,6 +235,7 @@ pub(super) fn detect(
     let selected_id = select(&candidates, id)?;
     Ok((
         Detection {
+            rows: aligned_rows(&candidates),
             video_time_ms,
             canvas,
             candidates,
@@ -288,6 +321,31 @@ mod tests {
         assert_eq!(select(&rows, None).unwrap(), None);
     }
 
+    #[test]
+    fn repeated_labels_are_separate_and_ordered_by_position() {
+        let mut img = image::RgbaImage::from_pixel(800, 360, image::Rgba([255; 4]));
+        for i in 0..7 {
+            for j in 0..8 {
+                for x in 0..4 {
+                    for y in 0..14 {
+                        img.put_pixel(
+                            20 + i * 110 + j * 8 + x,
+                            120 + (6 - i) % 4 + y,
+                            image::Rgba([30, 30, 30, 255]),
+                        );
+                    }
+                }
+            }
+        }
+        let signs = signs(&img, (1600, 720));
+        let groups = aligned_rows(&signs);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].len(), 7);
+        for (i, id) in groups[0].iter().enumerate() {
+            let t = &signs[*id - 1].target;
+            assert!(t.x.abs_diff(40 + 220 * i as u32) < 14);
+        }
+    }
     #[test]
     fn uniform_video_has_no_target() {
         let frame = image::RgbaImage::from_pixel(320, 180, image::Rgba([90, 80, 30, 255]));

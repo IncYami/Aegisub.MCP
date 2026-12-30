@@ -67,7 +67,7 @@ pub(super) fn detect(image: &RgbaImage) -> Vec<Region> {
                 ((u32::from(r) * 77 + u32::from(g) * 150 + u32::from(b) * 29) >> 8) as u8;
         }
     }
-    let mut proposals = Vec::new();
+    let mut proposals = super::panels::detect(image);
     for bright in [false, true] {
         let mask = threshold(&gray, w, h, bright);
         let blobs = components(&mask, w, h);
