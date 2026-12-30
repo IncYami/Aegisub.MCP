@@ -250,3 +250,21 @@ A future preview should take a video, an ASS path and revision, an offset, and t
 - Check several frames for motion. Verify signs against the image even when a dialogue cue overlaps in time. After an edit, render the new revision again.
 
 Syntax references: [libass ASS format guide](https://github.com/libass/libass/wiki/ASS-File-Format-Guide) and [Aegisub override tag manual](https://aegisub.org/docs/latest/ass_tags/).
+
+## Windows releases
+
+Push a stable version tag such as `v0.12.0` to build and publish a Windows release. The tag must match the stable `version` in `Cargo.toml`.
+
+The workflow runs formatting checks, Clippy, and the test suite on `windows-latest`. It then builds the locked release for `x86_64-pc-windows-msvc` and publishes these two files:
+
+- `aegisub-mcp.exe`
+- `aegisub-mcp.exe.sha256`
+
+The checksum file uses the `sha256sum` format: a lowercase SHA-256 hash, two spaces, the executable filename, and a final LF newline. The workflow uses the repository's `GITHUB_TOKEN` with write access only in the publish job. A rerun succeeds when the published release already contains both required files. It fails when the existing release is a draft or is missing either file.
+
+The public `IncYami/scoop-bucket` repository runs an independent workflow every hour and supports manual runs. It reads the latest public release without a personal access token and updates the Scoop manifest. Install the bucket and package with:
+
+```powershell
+scoop bucket add incyami https://github.com/IncYami/scoop-bucket
+scoop install aegisub-mcp
+```
