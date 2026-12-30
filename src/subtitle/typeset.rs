@@ -32,6 +32,11 @@ pub struct TypesettingArgs {
     /// Track one sign across seven video samples. Use only with create or inspect.
     #[serde(default)]
     pub track_motion: bool,
+    /// Propose a separate opaque vector rectangle on a uniform video background.
+    #[serde(default)]
+    pub generate_mask: bool,
+    /// Optional source lettering bounds in PlayRes units. Defaults to the selected region.
+    pub mask_target: Option<TargetRect>,
     /// Optional 1-based candidate ID from the same video and sample.
     pub region_id: Option<usize>,
     /// Sample within the event on the subtitle timeline. Defaults to the midpoint.
@@ -73,6 +78,8 @@ pub struct TypesettingResult {
     pub detection: Option<super::detection::Detection>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub motion: Option<super::motion::Report>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask: Option<super::mask_plan::Proposal>,
     pub bounds: Option<PixelRect>,
     pub fits: bool,
     pub sample_ms: u64,
@@ -235,7 +242,19 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     if !(start..end).contains(&sample_ms) {
         return Err(error("Choose sample_ms inside the event"));
     }
-    if args.target.is_some() == args.video_path.is_some() {
+    if args.mask_target.is_some() && !args.generate_mask {
+        return Err(error("mask_target requires generate_mask"));
+    }
+    if args.generate_mask && args.video_path.is_none() {
+        return Err(error("Mask analysis requires video_path"));
+    }
+    if args.target.is_some() && args.generate_mask {
+        if args.region_id.is_some() || args.track_motion {
+            return Err(error(
+                "Use a detected region for tracking or omit region_id and track_motion",
+            ));
+        }
+    } else if args.target.is_some() == args.video_path.is_some() {
         return Err(error("Supply either target or video_path"));
     }
     if args.video_path.is_none() && (args.region_id.is_some() || args.offset_ms != 0) {
@@ -254,14 +273,18 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             "Tracking requires video_path and cannot use min_scale_x",
         ));
     }
-    let detected = args
-        .video_path
-        .as_deref()
-        .map(|video| {
-            super::detection::detect(video, sample_ms, args.offset_ms, size, args.region_id)
-        })
-        .transpose()?;
-    let (detection, frame) = detected.unzip();
+    let (detection, frame) = match args.video_path.as_deref() {
+        None => (None, None),
+        Some(video) if args.target.is_some() => (
+            None,
+            Some(super::detection::sample(video, sample_ms, args.offset_ms)?.1),
+        ),
+        Some(video) => {
+            let (d, f) =
+                super::detection::detect(video, sample_ms, args.offset_ms, size, args.region_id)?;
+            (Some(d), Some(f))
+        }
+    };
     let selected = detection.as_ref().and_then(|d| d.selected());
     let Some(t) = args.target.as_ref().or_else(|| selected.map(|s| &s.target)) else {
         if Document::open(path)?.revision != doc.revision {
@@ -278,6 +301,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             mode: args.mode,
             target: None,
             motion: None,
+            mask: None,
             detection,
             fits: false,
             clipping_risk: false,
@@ -313,6 +337,34 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     } else {
         None
     };
+    let mut warnings = Vec::new();
+    let mut mask = None;
+    if args.generate_mask {
+        let source = args.mask_target.as_ref().unwrap_or(t);
+        if source.width == 0
+            || source.height == 0
+            || source.x.saturating_add(source.width) > size.0
+            || source.y.saturating_add(source.height) > size.1
+        {
+            return Err(error("Mask target must fit inside PlayRes"));
+        }
+        let plan = super::mask_plan::Request {
+            video: args.video_path.as_deref().unwrap(),
+            offset: args.offset_ms,
+            size,
+            interval: (start, end),
+            anchor: sample_ms,
+            source,
+            motion: motion.as_ref(),
+        };
+        match plan.propose(frame.as_ref().unwrap())? {
+            Ok(value) => {
+                mask = Some(value);
+                warnings.push("Preview the mask below the lettering. Check nearby artwork and unsampled frames before use.".into());
+            }
+            Err(reason) => warnings.push(format!("No mask proposed. {reason}")),
+        }
+    }
     drop(frame);
     let draw = |id, raw: &str, time| {
         super::render::render(
@@ -326,7 +378,6 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     };
     let mut pixels = draw(event.id, &event.raw_text, sample_ms)?;
     let mut bounds = alpha_bounds(&pixels);
-    let mut warnings = Vec::new();
     let mut proposal = None;
     let fits = |b: &PixelRect| within(b, t) && !edge(b, size);
     if !matches!(args.mode, TypesettingMode::Inspect) {
@@ -354,7 +405,9 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             } else {
                 prefix.push_str(&sign.ass_tags);
             }
-            warnings.push("The source lettering remains visible. Check the composite before applying this proposal.".into());
+            if mask.is_none() {
+                warnings.push("The source lettering remains visible. Check the composite before applying this proposal.".into());
+            }
         }
         let lo = args.min_font_size.unwrap_or((size.1 / 45).max(8));
         let mut hi = args.max_font_size.unwrap_or((t.height * 2).min(512));
@@ -498,6 +551,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
                 || matches!(args.mode, TypesettingMode::Inspect)
                 || proposal.is_some()),
         motion,
+        mask,
         clipping_risk: bounds.as_ref().is_none_or(|b| edge(b, size)),
         detection,
         sample_ms,
@@ -546,6 +600,8 @@ mod tests {
             mode: TypesettingMode::Create,
             video_path: None,
             track_motion: false,
+            generate_mask: false,
+            mask_target: None,
             region_id: None,
             offset_ms: 0,
             sample_ms: None,

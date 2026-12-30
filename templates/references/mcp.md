@@ -50,7 +50,7 @@ For terminology and recurring decisions, follow [Project Knowledge](knowledge.md
 | Check repeated wording | Use `list_text_groups`. Inspect all members across styles, speakers, and scenes. |
 | Apply one translation to a complete group | Use `replace_text_group` only when every member is in scope and needs identical wording. Require `automatic_apply: true`. Refresh groups after edits. |
 | Preview a scene | Use `render_frames` with `original`, `subtitles`, or `composite`. Supply `video_path` for video and `ass_path` with `expected_revision` for ASS. |
-| Measure a sign | Use `analyze_typesetting` with `target` in PlayRes units or `video_path` for local detection. Use `track_motion: true` only for a moving sign in one shot. Keep fitting separate from translation. |
+| Measure a sign | Use `analyze_typesetting` with `target` in PlayRes units or `video_path` for local detection. Use `track_motion: true` only for a moving sign in one shot. For flat backgrounds, request `generate_mask: true` with the video. Preview `mask.raw_text` as a separate drawing below the lettering. Keep fitting separate from translation. |
 | Change script properties or global styles | Use `update_ass` with `expected_revision`. Check the saved revision with `inspect_ass`. |
 | Change ASS event fields or tags | Use `update_ass_events` with selected fields. Supply the complete text field for `raw_text`. |
 | Change ASS timing | Review `analyze_timing` proposals. Send only approved patches to `apply_timing`. |

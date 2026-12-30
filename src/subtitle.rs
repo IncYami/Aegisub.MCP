@@ -18,6 +18,8 @@ mod group;
 pub use global::{StyleChange, inspect_ass, update_ass};
 mod detection;
 mod frames;
+mod mask;
+mod mask_plan;
 mod motion;
 mod motion_fit;
 mod palette;

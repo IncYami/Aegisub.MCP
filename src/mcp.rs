@@ -588,7 +588,7 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Measure one ASS sign. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Inspect candidates before selecting region_id. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
+        description = "Measure one ASS sign. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Inspect candidates before selecting region_id. Set generate_mask with video_path to check a flat background and propose a separate ASS drawing. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
     )]
     fn analyze_typesetting(
         &self,
@@ -666,7 +666,7 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Create one or more Dialogue events directly in an editable ASS subtitle prepared by prepare_subtitle or created by create_ass. Pass destination_path, expected_revision, and an events array with start and end in h:mm:ss.cc format plus raw ASS text. Style defaults to Default; layer, name, margins, and effect are optional. Text may contain commas and valid ASS override tags, including unknown tags, but must remain on one physical line. All events are validated and written atomically using the destination Events Format field order. Returns created events, the new revision, and autosave_path."
+        description = "Create one or more Dialogue events directly in an editable ASS subtitle prepared by prepare_subtitle or created by create_ass. Pass destination_path, expected_revision, and an events array with start and end in h:mm:ss.cc format plus raw ASS text. Style defaults to Default; layer, name, margins, and effect are optional. Text may contain commas and valid ASS override tags, including unknown tags, but must remain on one physical line. Use a separate event for a pure vector path with a drawing mode and a final \\p0 block. All events are validated and written atomically using the destination Events Format field order. Returns created events, the new revision, and autosave_path."
     )]
     fn create_ass_events(
         &self,
@@ -699,7 +699,7 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Update fields or raw ASS Text in existing Dialogue events. Only registered .ass files are editable. Pass patches with IDs and selected fields; raw_text replaces the complete Text field, including override tags. ASS escape counts are preserved unless allow_escape_changes is explicitly true. Validates timing, style, fields, override-block structure, and supported positional tags before one atomic write. Requires expected_revision and returns field diffs, new revision, and autosave_path."
+        description = "Update fields or raw ASS Text in existing Dialogue events. Only registered .ass files are editable. Pass patches with IDs and selected fields; raw_text replaces the complete Text field, including override tags. Replace a pure drawing only with another supported drawing. ASS escape counts are preserved unless allow_escape_changes is explicitly true. Validates timing, style, fields, override-block structure, and supported positional tags before one atomic write. Requires expected_revision and returns field diffs, new revision, and autosave_path."
     )]
     fn update_ass_events(
         &self,

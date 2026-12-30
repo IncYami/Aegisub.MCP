@@ -38,7 +38,7 @@ pub(super) fn validate_time(value: &str, name: &str) -> Result<u64> {
     parse_ass_time(value).ok_or_else(|| error(format!("Invalid ASS {name} time")))
 }
 
-pub(super) fn valid_text(text: &str) -> Result<()> {
+pub(super) fn valid_text_or_drawing(text: &str) -> Result<()> {
     if text.contains(['\r', '\n']) || text.chars().any(char::is_control) {
         return Err(error(
             "ASS text must not contain physical line breaks or control characters",
@@ -94,10 +94,74 @@ pub(super) fn valid_text(text: &str) -> Result<()> {
         }
         rest = &after[end + 1..];
     }
-    if is_drawing(text) || split_tags(text).is_err() {
-        return Err(error(
-            "ASS text contains drawing commands or malformed override tags",
-        ));
+    split_tags(text)?;
+    if !is_drawing(text) {
+        return Ok(());
+    }
+    let (header, body) = text
+        .strip_prefix('{')
+        .and_then(|v| v.split_once('}'))
+        .ok_or_else(|| error("Start a drawing with an override block"))?;
+    let path = body
+        .strip_suffix(r"{\p0}")
+        .ok_or_else(|| error("End a drawing with a separate \\p0 block"))?;
+    let mut scales = header
+        .split('\\')
+        .filter_map(|tag| tag.strip_prefix('p'))
+        .filter(|tag| !tag.starts_with("os(") && !tag.starts_with("bo"));
+    if !scales
+        .next()
+        .and_then(|s| s.parse::<u8>().ok())
+        .is_some_and(|p| (1..=9).contains(&p))
+        || scales.next().is_some()
+        || header.contains(r"\r")
+        || header.contains(r"\t(")
+    {
+        return Err(error("Use one static drawing mode from \\p1 to \\p9"));
+    }
+    validate_drawing_path(path)
+}
+
+fn validate_drawing_path(path: &str) -> Result<()> {
+    let mut tokens = path.split_ascii_whitespace().peekable();
+    if tokens.peek() != Some(&"m") {
+        return Err(error("Begin the drawing with m"));
+    }
+    let mut spline = false;
+    let mut ink = false;
+    while let Some(command) = tokens.next() {
+        let mut count = 0usize;
+        while let Some(&token) = tokens.peek() {
+            if token.len() == 1 && token.as_bytes()[0].is_ascii_alphabetic() {
+                break;
+            }
+            if !token
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'.'))
+                || !token.parse::<f64>().is_ok_and(|n| n.abs() <= 1_000_000.)
+            {
+                return Err(error("Invalid drawing coordinate"));
+            }
+            tokens.next();
+            count += 1;
+        }
+        let valid = match command {
+            "m" | "n" => count == 2,
+            "l" => count >= 2 && count.is_multiple_of(2),
+            "b" => count >= 6 && count.is_multiple_of(6),
+            "s" => count >= 6 && count.is_multiple_of(2),
+            "p" => spline && count == 2,
+            "c" => spline && count == 0,
+            _ => false,
+        };
+        if !valid {
+            return Err(error("Invalid or incomplete ASS drawing command"));
+        }
+        spline = matches!(command, "s" | "p");
+        ink |= matches!(command, "l" | "b" | "s");
+    }
+    if !ink {
+        return Err(error("The drawing has no segments"));
     }
     Ok(())
 }
@@ -247,7 +311,7 @@ fn render_event(
     if end <= start {
         return Err(error("ASS event end must be later than start"));
     }
-    valid_text(&event.text)?;
+    valid_text_or_drawing(&event.text)?;
     let style = event.style.as_deref().unwrap_or("Default");
     if style.contains(',')
         || style.chars().any(char::is_control)

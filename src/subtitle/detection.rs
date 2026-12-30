@@ -175,13 +175,7 @@ impl Detection {
     }
 }
 
-pub(super) fn detect(
-    video: &str,
-    time: u64,
-    offset: i64,
-    size: (u32, u32),
-    id: Option<usize>,
-) -> Result<(Detection, image::RgbaImage)> {
+pub(super) fn sample(video: &str, time: u64, offset: i64) -> Result<(u64, image::RgbaImage)> {
     let video_time_ms = time
         .checked_add_signed(offset)
         .filter(|n| *n <= 2_147_483_647)
@@ -193,6 +187,18 @@ pub(super) fn detect(
         ((h as f64 * scale).round() as u32).max(1),
     ];
     let frame = render::render(Some(video), None, time, offset, canvas[0], canvas[1])?;
+    Ok((video_time_ms, frame))
+}
+
+pub(super) fn detect(
+    video: &str,
+    time: u64,
+    offset: i64,
+    size: (u32, u32),
+    id: Option<usize>,
+) -> Result<(Detection, image::RgbaImage)> {
+    let (video_time_ms, frame) = sample(video, time, offset)?;
+    let canvas = [frame.width(), frame.height()];
     let candidates = signs(&frame, size);
     let selected_id = select(&candidates, id)?;
     Ok((

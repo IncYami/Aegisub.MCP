@@ -1,6 +1,6 @@
 use super::ass_lines::{AssLine, dialogue_lines};
 use super::autosave::{lock_for_edit, write_with_autosave};
-use super::direct_events::{defined_styles, valid_text, validate_time};
+use super::direct_events::{defined_styles, valid_text_or_drawing, validate_time};
 use super::edit::EDIT_LOCK;
 use super::query::view;
 use super::{Document, EventView, Result, error};
@@ -141,7 +141,7 @@ fn validate_field(name: &str, value: &str, styles: &HashSet<String>) -> Result<(
         "MarginL" | "MarginR" | "MarginV" if value.parse::<u32>().is_err() => {
             return Err(error(format!("ASS {name} must be a nonnegative integer")));
         }
-        "Text" => valid_text(value)?,
+        "Text" => valid_text_or_drawing(value)?,
         _ => {}
     }
     Ok(())
@@ -209,6 +209,12 @@ fn render_changes(
             let old_text = line
                 .value("Text")
                 .ok_or_else(|| error("ASS Events Format lacks Text"))?;
+            if super::ass::is_drawing(old_text) != super::ass::is_drawing(new_text) {
+                return Err(error("Keep text and drawing events separate"));
+            }
+            if super::ass::is_drawing(old_text) {
+                valid_text_or_drawing(old_text)?;
+            }
             if !patch.allow_escape_changes
                 && ["\\N", "\\n", "\\h"].iter().any(|escape| {
                     old_text.matches(escape).count() != new_text.matches(escape).count()

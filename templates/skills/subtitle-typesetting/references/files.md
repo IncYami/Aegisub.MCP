@@ -24,8 +24,8 @@ For an inspection or proposal, stop before registration. Return the observed fac
    Check `detection.candidates` for position, color and tilt. A score cannot identify a sign by meaning.
    If several rows match, confirm the sign before supplying `region_id` for the same sample.
    If detection fails, try another sample or supply a manual rectangle.
-3. Use `create` for a new single line. Set optional `min_font_size` and `max_font_size` for the design. Keep the existing style. Check the proposed color and rotation. The original lettering remains visible.
-4. Check bounds, clipping risk, overlaps, and warnings. The default `inspect` mode measures without proposing edits.
+3. Use `create` for a new single line. Set optional `min_font_size` and `max_font_size` for the design. Keep the existing style. Check the proposed color and rotation. For a flat background, see [Cover source lettering](#cover-source-lettering-on-a-flat-background).
+4. Check bounds, clipping risk, overlaps, and warnings. The default `inspect` mode does not change the lettering.
 5. Only for an explicit resize, use `adapt` on a simple positioned sign. Preserve existing designs during translation.
 6. For an authorized change, pass only the proposed `id` and `raw_text` to `update_ass_events`. Verify the saved composite.
 
@@ -67,7 +67,26 @@ Use strings for `layer` and the margin fields. Use the exact existing style name
 
 Keep `\N`, `\n`, and `\h` in their original sequence by default. If the project permits a specific count change, set `allow_escape_changes: true` only on that patch. Use one physical line per event.
 
-The server rejects drawing commands in new or replacement raw text. Do not bypass a read-only warning by reconstructing a drawing or unsupported animation as plain text. If a configuration needs an undefined style or an unavailable tool, report the pending operation.
+### Cover source lettering on a flat background
+
+Use `generate_mask: true` with `video_path` in `inspect` or `create`. Confirm the selected region before you use the drawing.
+For a static sign, you can supply `target` with the video. Set `mask_target` to the source rectangle if the translation needs more space.
+Use PlayRes units for both rectangles. Leave a small clear margin around the source ink.
+
+The server checks the background and ink at the selected time and near both ends.
+With `track_motion`, it checks seven samples and supports linear translation. Inspect rotation, zoom, texture, and changing colors manually.
+If a check fails, read the warnings. A text fit does not guarantee a mask.
+A mask can hide nearby artwork. Check all three views with `render_frames`.
+
+1. Use `mask.raw_text` as `text` in a separate `create_ass_events` event. Match the sign interval.
+2. Use a lower layer than the translated text. Use a neutral style with normal borders and no effects.
+3. Check the composite at entry, midpoint, and exit. Check adjacent shots and simultaneous dialogue.
+4. To change a supported drawing, replace the complete `raw_text` with `update_ass_events`. Never send drawing coordinates to a translation tool.
+
+Use one override block with `\p1` through `\p9`, a space-separated path that starts with `m`, and a final `{\p0}`.
+Use `l` for lines, `b` for cubic curves, and `s`, `p`, and `c` for splines. Keep mixed text and drawing events intact.
+
+Do not bypass a read-only warning by reconstructing a drawing or unsupported animation as plain text. If a configuration needs an undefined style or an unavailable tool, report the pending operation.
 
 ## Write and inspect
 

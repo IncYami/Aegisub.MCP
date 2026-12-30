@@ -469,6 +469,50 @@ fn direct_ass_event_creation_rejects_supplied_field_missing_from_format() {
 }
 
 #[test]
+fn pure_ass_drawings_can_be_created_and_replaced_but_mixed_or_invalid_drawings_are_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("drawing.ass");
+    let original = "[V4+ Styles]\nFormat: Name, Fontname\nStyle: Default,Arial\n[Events]\nFormat: Start, End, Style, Text\n";
+    fs::write(&path, original).unwrap();
+    let revision = super::ass::hash(original.as_bytes());
+    let drawing =
+        "{\\an7\\pos(10,20)\\bord0\\shad0\\1c&HFFFFFF&\\p1}m 0 0 l 100 0 100 30 0 30{\\p0}";
+    let event = direct_event("0:00:01.00", "0:00:02.00", drawing);
+    let created = create_ass_events(path.to_str().unwrap(), &revision, &[event]).unwrap();
+    assert_eq!(created.events[0].raw_text.as_deref(), Some(drawing));
+    let created_revision = created.revision;
+    let mut patch = ass_patch(1);
+    let changed = "{\\pos(15,25)\\p1}m 0 0 l 80 0 80 40 0 40{\\p0}";
+    patch.raw_text = Some(changed.to_owned());
+    let updated = update_ass_events(path.to_str().unwrap(), &created_revision, &[patch]).unwrap();
+    assert!(fs::read_to_string(&path).unwrap().contains(changed));
+    let updated_revision = serde_json::to_value(&updated).unwrap()["revision"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut invalid = ass_patch(1);
+    invalid.raw_text = Some("{\\p1}m 0 0 l 1 nope 3 4{\\p0}".to_owned());
+    assert!(update_ass_events(path.to_str().unwrap(), &updated_revision, &[invalid]).is_err());
+    let mut mixed = ass_patch(1);
+    mixed.raw_text = Some("{\\p1}m 0 0 l 10 0{\\p0}caption".to_owned());
+    assert!(update_ass_events(path.to_str().unwrap(), &updated_revision, &[mixed]).is_err());
+    let before = fs::read(&path).unwrap();
+    for raw in [
+        r"{\p1}m 0 0 l 12{\p0}",
+        r"{\p1}l 1 2{\p0}",
+        r"{\p1}m 0 0 c{\p0}",
+        r"{\p1}m 0 0 l 1 2",
+        r"{\pos(x,2)\p1}m 0 0 l 1 2{\p0}",
+        "Caption",
+    ] {
+        let mut patch = ass_patch(1);
+        patch.raw_text = Some(raw.into());
+        assert!(update_ass_events(path.to_str().unwrap(), &updated_revision, &[patch]).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+}
+
+#[test]
 fn edit_preserves_unrelated_bytes_and_tags() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("test.ass");
