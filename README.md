@@ -159,25 +159,48 @@ Run the tool again to restore missing files. It preserves existing files, subtit
 
 To bundle another language, add its editorial profile to `templates/languages/<language-tag>.md` and rebuild the server. For a project-specific language, place the profile directly in `.agents/languages/`.
 
-## Project Knowledge
+## Project Knowledge and OKF 0.3
 
 `initialize_project` installs the [shared guide](templates/references/knowledge.md) in `.agents/references/`.
-It creates three Markdown files under `.agents/knowledge/<language-tag>/` for the selected profile.
+It creates an OKF 0.3 index and three Markdown concepts under `.agents/knowledge/<language-tag>/` for the selected profile.
 
 | File | Purpose |
 | --- | --- |
+| [index.md](templates/knowledge/index.md.in) | Declare OKF 0.3 and link to the three concepts. |
 | [glossary.md](templates/knowledge/glossary.md.in) | Match approved translations to the source form and scope. |
 | [characters.md](templates/knowledge/characters.md.in) | Preserve character voices and changes in relationships. |
 | [decisions.md](templates/knowledge/decisions.md.in) | Explain recurring rules and exceptions. |
 
-Each language directory uses the minimal document headers from [Open Knowledge Format](https://github.com/GoogleCloudPlatform/open-knowledge-format/blob/main/SPEC.md) v0.2. Each document has a YAML `type` field.
-The entries use plain Markdown. No Python runtime, generated index, or separate file per term is required.
+Each language directory is an [Open Knowledge Format 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) bundle.
+Each concept has a YAML `type` field. No Python runtime or separate server is required.
 The initializer installs blank documents. It does not import, validate, or overwrite existing editorial content.
-Keep proposals in the episode Journal until approved. Search the documents directly.
+Keep proposals in the episode Journal until approved. Use the MCP tools below for local lookups and checks.
 
-For a manual installation, copy the guide and the three templates to the paths above.
+For a manual installation, copy the guide and all four templates to the paths above.
 Remove the final `.in` extension and replace `{{target_language}}` with the target language tag.
 When upgrading, merge updated instructions and skill links into any files reported as preserved.
+
+### Read-only OKF tools
+
+Both tools run inside Aegisub.MCP. Pass an absolute `bundle_path` to the directory for one target language.
+For example, use `C:/Anime/Example/.agents/knowledge/pt-BR`. You can also select an existing OKF bundle directly.
+
+| Tool | Other arguments | Result |
+| --- | --- | --- |
+| `search_okf` | Required literal `query`, optional `offset` (0) and `limit` (20, range 1–100) | Case-insensitive matches in metadata and body lines, ordered by relative path and line. |
+| `validate_okf` | None | Checked version, declared bundle version, counts, errors, and warnings. |
+
+Search returns one hit per matching line with a one-based line number, type, status, and excerpt (up to 1,200 characters).
+Check `truncated`, `total`, and `skipped`. Only stable entries are candidates for production use.
+The tools ignore hidden descendants and links during traversal. Each Markdown file can contain up to 2 MiB, with 32 MiB per bundle.
+
+Validation checks YAML mappings, reserved files, and local links. It resolves paths against the bundle inventory without opening external targets.
+Untyped Markdown and missing links generate warnings. Missing indexes are allowed.
+`structure_valid` reports structural checks. `valid` also requires the subtitle glossary checks to pass.
+Under `.agents/knowledge/<language-tag>/`, the project checks also require the three expected concepts and a matching glossary language.
+The glossary checker uses the six template columns. It checks required values, duplicates, and conflicting translations.
+Use slash-separated nested scopes. Review warnings about different senses and overlapping scopes manually.
+These checks do not certify translation accuracy, compute trust tiers, or execute attested computations.
 
 ## Episode Journal
 

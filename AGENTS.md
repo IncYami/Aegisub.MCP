@@ -39,7 +39,7 @@ Write each target-language editorial profile in its own language. Preserve the o
 - Keep `SKILL.md` concise. Describe when to use the skill in its front matter.
 - Put detailed procedures in `references/`. Link them with relative paths. Load only the references that apply to the task.
 - Keep the Project Knowledge guide in `templates/references/knowledge.md`. Link it from each skill.
-- Keep the three blank `.md.in` files in `templates/knowledge/`. Use the canonical language tag in the directory path and file contents.
+- Keep the OKF 0.3 index and three concept templates in `templates/knowledge/`. Use the canonical language tag in the directory path and file contents.
 - Store the shared Journal guide and blank template in `templates/references/`. Link the guide from all six skills.
 - Keep episode records outside the installation templates. Test previews, repeat installation, and preservation of customized references.
 - Keep shared guidance in one place. Put project-specific choices in the consuming project.
@@ -74,6 +74,9 @@ Use these terms consistently. Preserve literal ASS field names and API identifie
 ## Layout
 
 - `build.rs` indexes templates for the executable. Include `templates/` in package builds.
+- Keep OKF 0.3 support inside this MCP server. Use `src/okf.rs` for bundle discovery, parsing, search, and validation.
+- Keep format checks in `src/okf/checks.rs` and subtitle-specific rules in `src/okf/glossary.rs`.
+- Keep `search_okf` and `validate_okf` read-only. Test malformed metadata, reserved files, and scoped terms.
 - `src/project.rs` installs skills, shared references, Project Knowledge, and the selected language profile under `.agents/`. It renders `templates/AGENTS.md.in` as the project root `AGENTS.md`. Preserve existing files.
 - `src/mcp.rs` defines the tool interface and adapts arguments for the subtitle core.
 - `src/subtitle/ass.rs` parses ASS syntax and preserves the original structure.

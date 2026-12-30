@@ -1,4 +1,8 @@
-# Project Knowledge
+# Project Knowledge — OKF 0.3
+
+Treat each language directory as an Open Knowledge Format (OKF) 0.3 bundle.
+Preserve the root index metadata, unknown fields, and concept types. Keep references inside the bundle when possible.
+Use the same Aegisub.MCP server for subtitle operations and OKF tools. Both OKF tools are read-only.
 
 Use Project Knowledge for approved choices that affect multiple scenes or future episodes.
 Use the [episode Journal](journal.md) for local choices, proposals, and unresolved questions.
@@ -8,7 +12,9 @@ Keep source priorities and delivery settings in the project instructions. Use th
 
 1. Identify the requested target language, source track, series, cut, and narrative point.
 2. Use `.agents/knowledge/<language-tag>/` at the project root. Use the requested language even when the default differs.
-3. Search relevant names, spellings, readings, and source forms with a text search such as `rg -F`.
+3. Call `search_okf` with the absolute language directory as `bundle_path` and a literal `query`.
+   Search names, spellings, readings, and source forms separately. Page through matches with `offset` and `limit`.
+   Check the status, file, line, and surrounding context. Only use stable entries. If MCP is unavailable, use targeted local reads.
    Read the matching section, including restrictions and exceptions. Avoid loading unrelated episodes.
 4. Check the source language, speaker, addressee, referent, and scope. Do not reveal later names or relationships early.
 5. If files are missing or empty, continue with available evidence. Do not substitute another target language.
@@ -40,6 +46,14 @@ Name the parent season when arc or episode names can repeat.
 Check overlapping scopes, including series rules that apply within an arc.
 Use a specific exception only when its conditions and override are explicit.
 If competing entries still apply, report the conflict. Do not silently choose the newest entry.
+
+## Validate the bundle
+
+Call `validate_okf` with the same `bundle_path` before using changed records and after approved edits.
+Check errors and warnings separately. A valid OKF structure can still contain contradictory glossary entries.
+Resolve conflicting terms before use. Report unresolved issues and continue independent work.
+Keep the three original concept types and the six glossary column headings from the template. Use `season/arc` for nested scopes.
+If a check is unavailable, report the gap. Never claim validation from a search result.
 
 ## Approve and maintain entries
 

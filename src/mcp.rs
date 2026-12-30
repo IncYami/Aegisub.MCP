@@ -1,4 +1,4 @@
-use crate::{project, subtitle};
+use crate::{okf, project, subtitle};
 use rmcp::{
     ServerHandler, handler::server::wrapper::Parameters, model::CallToolResult, schemars, tool,
     tool_handler, tool_router,
@@ -440,10 +440,51 @@ struct BatchArgs {
     edits: Vec<BatchEditArgs>,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct OkfArgs {
+    /// Absolute path to a single OKF bundle, normally .agents/knowledge/<language-tag>.
+    bundle_path: PathBuf,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct SearchOkfArgs {
+    /// Absolute path to a single OKF bundle, normally .agents/knowledge/<language-tag>.
+    bundle_path: PathBuf,
+    /// Literal text to find in concept metadata or body lines.
+    query: String,
+    #[serde(default)]
+    offset: usize,
+    /// Maximum number of matches, from 1 to 100. Defaults to 20.
+    limit: Option<usize>,
+}
+
 #[tool_router]
 impl SubtitleServer {
     #[tool(
-        description = "Initialize a subtitle project at an absolute project_path. Create AGENTS.md at the project root. Install six subtitle skills, shared references, the target_language profile, and the glossary, character, and decision knowledge templates (default pt-BR) under .agents. Render knowledge templates for the canonical supported language tag. Preserve existing files, including customized knowledge files. Preflight all destinations before writing. Do not create an episode journal. Report relative .agents paths in created, would_create, unchanged, and preserved. Report the root file status in agents_md. Set dry_run to true to preview the changes."
+        description = "Search one local OKF 0.3 bundle without writing files. Match literal text case-insensitively. Check status, scope, and source form before using a result. Use offset and limit for pagination."
+    )]
+    fn search_okf(&self, Parameters(args): Parameters<SearchOkfArgs>) -> CallToolResult {
+        okf::search(
+            &args.bundle_path,
+            &args.query,
+            args.offset,
+            args.limit.unwrap_or(20),
+        )
+        .map(CallToolResult::structured)
+        .unwrap_or_else(tool_error)
+    }
+
+    #[tool(
+        description = "Check one local OKF 0.3 bundle and its subtitle glossary without writing files. Return valid, concept_count, errors, and warnings. Inspect findings before using or promoting terms."
+    )]
+    fn validate_okf(&self, Parameters(args): Parameters<OkfArgs>) -> CallToolResult {
+        okf::validate(&args.bundle_path)
+            .map(CallToolResult::structured)
+            .unwrap_or_else(tool_error)
+    }
+
+    #[tool(
+        description = "Initialize a subtitle project at an absolute project_path. Create AGENTS.md at the project root. Install six subtitle skills, shared references, the target_language profile, and the OKF 0.3 index, glossary, character, and decision templates (default pt-BR) under .agents. Render knowledge templates for the canonical supported language tag. Preserve existing files, including customized knowledge files. Preflight all destinations before writing. Do not create an episode journal. Report relative .agents paths in created, would_create, unchanged, and preserved. Report the root file status in agents_md. Set dry_run to true to preview the changes."
     )]
     fn initialize_project(
         &self,
@@ -860,6 +901,7 @@ impl ServerHandler for SubtitleServer {
             ))
             .with_instructions(concat!(
                 "To set up a subtitle project, call initialize_project with its directory and target language. ",
+                "Use search_okf and validate_okf for the target language's OKF bundle. ",
                 "Before you edit an existing subtitle, call prepare_subtitle to back up and register the file. ",
                 "Check the current revision before each edit. Each edit saves the previous version. ",
                 "To start a new ASS file, call create_ass. Add events with create_ass_events or insert_events_from_source. ",
@@ -874,6 +916,44 @@ impl ServerHandler for SubtitleServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn okf_tools_read_initialized_bundle_without_subtitle_registration() {
+        let server = SubtitleServer::default();
+        let temp = tempfile::tempdir().unwrap();
+        project::initialize(temp.path(), "pt-BR", false).unwrap();
+        let root = temp.path().join(".agents/knowledge/pt-BR");
+        let validate = || {
+            server.validate_okf(Parameters(OkfArgs {
+                bundle_path: root.clone(),
+            }))
+        };
+        let report = validate().structured_content.unwrap();
+        assert_eq!(report["valid"], true, "{report}");
+        assert_eq!(report["concept_count"], 3);
+        assert_eq!(report["warnings"], serde_json::json!([]), "{report}");
+        let path = root.join("glossary.md");
+        let content = fs::read_to_string(&path).unwrap() + "\n| ja | 海 | mar | series | | |\n";
+        fs::write(&path, &content).unwrap();
+        let result = server.search_okf(Parameters(
+            serde_json::from_value(serde_json::json!({
+                "bundle_path": root, "query": "海"
+            }))
+            .unwrap(),
+        ));
+        let found = result.structured_content.unwrap();
+        assert_eq!(found["total"], 1, "{found}");
+        assert_eq!(found["matches"][0]["path"], "glossary.md");
+        assert_eq!(fs::read_to_string(&path).unwrap(), content);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 4);
+        assert!(server.editable_files.lock().unwrap().is_empty());
+        fs::write(&path, content.replace("| pt-BR |", "| es-ES |")).unwrap();
+        let mismatch = validate().structured_content.unwrap();
+        assert_eq!(mismatch["structure_valid"], true);
+        assert_eq!(mismatch["valid"], false);
+        fs::write(path, "---\ntype: [\n---\n").unwrap();
+        assert_eq!(validate().structured_content.unwrap()["valid"], false);
+    }
 
     #[test]
     fn initialize_project_defaults_to_pt_br_and_reports_errors() {

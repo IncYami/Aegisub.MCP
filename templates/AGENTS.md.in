@@ -6,11 +6,12 @@
 - Record delivery requirements here. Keep the shared skills reusable.
 - Record approved source priorities for dialogue, signs, and songs separately. Identify the master subtitle, working files, and matching video cut.
 
-## Project Knowledge
+## Project Knowledge (OKF 0.3)
 
 Follow the [shared guide](.agents/references/knowledge.md) for approved recurring choices.
 Use only relevant entries for the requested language and narrative point.
-For the default language, use these files.
+Use `search_okf` for targeted lookups and `validate_okf` before relying on changed knowledge and after authorized updates.
+Pass the absolute path of the language directory as `bundle_path`. Start with the [OKF index](.agents/knowledge/{{target_language}}/index.md).
 
 - [Glossary](.agents/knowledge/{{target_language}}/glossary.md) for source forms and approved equivalents.
 - [Character voices](.agents/knowledge/{{target_language}}/characters.md) for register, relationships, and forms of address.

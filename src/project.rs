@@ -155,6 +155,7 @@ pub(crate) fn initialize(
         let relevant = name.starts_with("skills/")
             || name.starts_with("references/")
             || name == selected
+            || name == "knowledge/index.md.in"
             || name == "knowledge/glossary.md.in"
             || name == "knowledge/characters.md.in"
             || name == "knowledge/decisions.md.in";
@@ -265,7 +266,7 @@ mod tests {
             assert!(agents.join(name).is_file());
             assert!(instructions.contains(&format!("(.agents/{name})")));
         }
-        for name in ["glossary.md", "characters.md", "decisions.md"] {
+        for name in ["index.md", "glossary.md", "characters.md", "decisions.md"] {
             let installed = agents.join("knowledge/pt-BR").join(name);
             let source =
                 fs::read_to_string(Path::new("templates/knowledge").join(format!("{name}.in")))
@@ -275,7 +276,11 @@ mod tests {
             let path = format!("knowledge/pt-BR/{name}");
             assert!(result.created.contains(&path));
             assert!(instructions.contains(&format!("(.agents/{path})")));
-            assert!(expected.lines().nth(1).unwrap().starts_with("type: "));
+            if name == "index.md" {
+                assert!(expected.contains("okf_version: \"0.3\""));
+            } else {
+                assert!(expected.lines().nth(1).unwrap().starts_with("type: "));
+            }
             assert!(expected.contains("pt-BR") && !expected.contains("{{"));
         }
         assert_eq!(fs::read_dir(&root).unwrap().count(), 2);

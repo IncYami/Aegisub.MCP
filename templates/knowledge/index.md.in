@@ -1,0 +1,10 @@
+---
+okf_version: "0.3"
+title: "Subtitle Project Knowledge — {{target_language}}"
+---
+
+# Project Knowledge — {{target_language}}
+
+- [Glossary](glossary.md) - Approved translations by source form and scope.
+- [Character voices](characters.md) - Register, relationships, and forms of address.
+- [Editorial decisions](decisions.md) - Approved recurring rules and exceptions.
