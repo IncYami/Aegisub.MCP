@@ -66,7 +66,7 @@ Separate calls can succeed independently. If a call fails, check the current fil
    An empty field list permits no field changes. An empty ID list permits all IDs.
    Read every page. Check violations, tags, order, additions, removals, and changes outside dialogue.
 4. For SRT or WebVTT, compare cue text, order, timing, and formatting directly.
-5. For authorized production work, update the [episode Journal](journal.md) with verified results and unresolved issues.
+5. Report unresolved issues. Update the [episode Journal](journal.md) only when requested for production work.
 
 For an authorized full ASS rollback, verify the file and its own sibling snapshot before calling `restore_ass_version`.
 Supply `path`, `version_path`, and the current `expected_revision`. The operation replaces the entire file.

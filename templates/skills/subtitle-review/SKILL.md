@@ -1,13 +1,13 @@
 ---
 name: subtitle-review
-description: Review existing anime subtitles or excerpts for source accuracy, target-language writing, or both. Use for semantic review, editorial revision, proofreading, and dialogue editing. Apply the target editorial profile. Report findings or correct selected text with Aegisub.MCP. Leave initial translation, timing, typesetting, and final technical QC to separate tasks.
+description: Review existing anime subtitles or excerpts for source accuracy, target-language writing, or both. Use for semantic review, editorial revision, proofreading, and dialogue editing. Apply the target editorial profile. Report findings or correct selected text with Aegisub.MCP. Handle textual QC. Leave timing and visual checks to Technical and Typesetting.
 ---
 
 # Review subtitles
 
 Start with an existing translation. Accept work from any translator or project. No prior Journal or intermediate files are necessary.
 
-For production work, update the [episode Journal](../../references/journal.md) after each completed batch. Keep reports and previews read-only.
+If requested, use the [episode Journal](../../references/journal.md) for decisions and open issues. Keep reports and previews read-only.
 
 Follow [Project Knowledge](../../references/knowledge.md) for recurring choices. During authorized semantic or full review, promote only supported recurring decisions.
 For editorial review, flag conflicts without changing permanent entries.
@@ -39,7 +39,16 @@ Decide separately whether to report or apply changes. If the user requests findi
 - Read complete exchanges across event and batch boundaries. Keep a clear reason for every proposed change. Retain good solutions.
 - In `full`, carry the corrected meaning into the editorial pass. Compare the final text with the original translation and any available source evidence. Drop any polish that weakens accuracy or voice. Submit one final correction per affected event.
 - If the selected mode cannot resolve a problem, flag it separately. Do not expand the scope of the edit.
-- Follow [Journal entries](references/records.md) for review outcomes, editorial decisions, viewer-note decisions, and open issues.
+- For requested viewer notes, confirm, reject, or defer each candidate during semantic or full review.
+  Give the reviewed scope, evidence, and decision in the response or requested Journal. State when none qualify.
+  Editorial review preserves approvals. Flag changed premises for semantic review.
+
+## Check the final text
+
+For textual QC, inspect the requested scope without editing. Check voice, consistency, readability, and unintended text.
+For semantic checks, verify missing or repeated clauses, speaker identity, negation, and reveal order.
+If coverage is uncertain across different cuts or segmentations, check the affected passages in both directions.
+Respect approved cuts and redundant sound omissions. Report meaningful losses separately from uncertain matches.
 
 ## Deliver the result
 

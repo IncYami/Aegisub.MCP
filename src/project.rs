@@ -229,15 +229,8 @@ mod tests {
         assert!(!root.join(".agents/AGENTS.md").exists());
         let agents = root.join(".agents");
         let skills = agents.join("skills");
-        assert_eq!(fs::read_dir(&skills).unwrap().count(), 6);
-        for name in [
-            "technical",
-            "translation",
-            "review",
-            "typesetting",
-            "qc",
-            "notes",
-        ] {
+        assert_eq!(fs::read_dir(&skills).unwrap().count(), 5);
+        for name in ["technical", "translation", "review", "typesetting", "notes"] {
             assert!(instructions.contains(&format!("(.agents/skills/subtitle-{name}/SKILL.md)")));
             let skill = skills.join(format!("subtitle-{name}"));
             let text = fs::read_to_string(skill.join("SKILL.md")).unwrap();
@@ -254,6 +247,7 @@ mod tests {
                     .is_some()
             );
         }
+        assert!(!skills.join("subtitle-qc").exists());
         assert_eq!(fs::read_dir(agents.join("languages")).unwrap().count(), 1);
         let references = agents.join("references");
         assert_eq!(fs::read_dir(&references).unwrap().count(), 5);
@@ -353,6 +347,7 @@ mod tests {
             "references/context.md",
             "references/journal-template.md",
             "references/journal.md",
+            "references/knowledge.md",
             "references/mcp.md",
         ];
         for name in missing {
@@ -364,6 +359,37 @@ mod tests {
         assert_eq!(preview.would_create, missing);
         assert_eq!(initialize(root, "pt-BR", false).unwrap().created, missing);
         assert_eq!(fs::read_to_string(record).unwrap(), "N001");
+    }
+
+    #[test]
+    fn new_install_preserves_legacy_qc_files_without_installing_or_linking_qc() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let qc = root.join(".agents/skills/subtitle-qc/SKILL.md");
+        fs::create_dir_all(qc.parent().unwrap()).unwrap();
+        fs::write(&qc, "legacy local QC skill").unwrap();
+
+        let preview = initialize(root, "pt-BR", true).unwrap();
+        assert!(
+            !preview
+                .would_create
+                .iter()
+                .any(|path| path.starts_with("skills/subtitle-qc/"))
+        );
+        assert!(!root.join("AGENTS.md").exists());
+
+        let result = initialize(root, "pt-BR", false).unwrap();
+        assert_eq!(fs::read_to_string(&qc).unwrap(), "legacy local QC skill");
+        let instructions = fs::read_to_string(root.join("AGENTS.md")).unwrap();
+        assert!(!instructions.contains("subtitle-qc"));
+        assert_eq!(
+            result
+                .created
+                .iter()
+                .filter(|path| path.ends_with("/SKILL.md"))
+                .count(),
+            5
+        );
     }
 
     #[test]

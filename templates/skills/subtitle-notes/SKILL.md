@@ -19,7 +19,7 @@ Accept a completed review from any team. No specific skill, subtitle provider, o
 Before file work, read [MCP file operations](../../references/mcp.md). Read [cross-track context](../../references/context.md) when an approved entry cites another track.
 
 Read confirmed entries in the [episode Journal](../../references/journal.md) or use an equivalent approved list.
-After verified SRT delivery, record the covered scope, source revision, and delivered candidate IDs in Production status.
+After verified SRT delivery, report the scope, source revision, and delivered IDs. Update a Journal only when requested.
 Keep approval states intact. For checks and previews, leave all files intact.
 
 Use [Project Knowledge](../../references/knowledge.md) only to verify evidence cited by an approved explanation.

@@ -5,7 +5,7 @@ Preserve the root index metadata, unknown fields, and concept types. Keep refere
 Use the same Aegisub.MCP server for subtitle operations and OKF tools. Both OKF tools are read-only.
 
 Use Project Knowledge for approved choices that affect multiple scenes or future episodes.
-Use the [episode Journal](journal.md) for local choices, proposals, and unresolved questions.
+If requested, use the [episode Journal](journal.md) for local choices and unresolved questions.
 Keep source priorities and delivery settings in the project instructions. Use the editorial profile for general language rules.
 
 ## Find applicable entries
@@ -58,14 +58,14 @@ If a check is unavailable, report the gap. Never claim validation from a search 
 ## Approve and maintain entries
 
 - For previews, reports, audits, and text-only requests, leave all files intact. Report proposed changes in the response.
-- During production, record provisional choices in the Journal. Mark a missing decision as an open issue.
+- Keep provisional choices out of approved records. Report unresolved decisions.
 - Promote a recurring choice only during authorized semantic or full review with adequate evidence, or after explicit user approval.
   An approved viewer note alone does not approve a series rule.
 - Before writing, reread the affected section. Check for aliases, duplicate rows, scope conflicts, and concurrent edits.
   Preserve manual changes. If the source is ambiguous, defer the decision.
 - Record the approval source and a stable locator, such as the episode, cut, timestamp, and Journal ID.
   If no Journal exists, use the supplied evidence. Never invent an approval or require an earlier skill.
-- Verify the saved entry and its links. Record the promotion or reversal in the applicable Journal during production.
+- Verify the saved entry and its links. If a Journal update is requested, link the promotion or reversal to the decision.
   Preserve the reason for a replacement without leaving two active rules.
 - If a document grows large, keep it as the entry point. Link to topic files within the same language directory.
   Follow the same approval rules in each file. Leave legacy records intact until the project verifies a migration.

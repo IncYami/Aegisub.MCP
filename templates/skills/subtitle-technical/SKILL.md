@@ -1,17 +1,17 @@
 ---
 name: subtitle-technical
-description: Prepare or audit ASS subtitles with Aegisub.MCP. Use for script properties, styles, event order, shot-based timing, and font collection. Leave translation, language review, and visual design of individual signs to their respective tasks.
+description: Prepare ASS subtitles or run technical QC with Aegisub.MCP. Use for script properties, styles, event order, shot-based timing, and font collection. Leave translation, language review, and visual design of individual signs to their respective tasks.
 ---
 
 # Prepare ASS subtitles
 
 Work directly on the ASS file. No earlier localization stage, translation script, or intermediate JSON file is necessary.
 
-After each authorized batch, update the [episode Journal](../../references/journal.md). Record significant timing exceptions and unresolved technical limits.
+If requested, use the [episode Journal](../../references/journal.md) for significant timing exceptions.
 After retiming or reordering, verify affected locators. Leave files intact during audits and previews.
 
 Consult [Project Knowledge](../../references/knowledge.md) only for applicable technical exceptions, such as a recurring sign style.
-Record proposed exceptions in the Journal during production.
+Report unresolved exceptions without changing permanent entries.
 
 Follow the project's rules for the master subtitle, event order, timing, and delivery. Keep protected sources intact. Technical preparation does not authorize publication.
 
@@ -52,6 +52,14 @@ Read only the references that apply to the request.
 6. If another process changes the revision, read the current file again. Reevaluate pending changes before you retry.
 
 Preserve all unrelated text, tags, escapes, timing, layers, fields, comments, attachments, and sections. Leave language edits and individual sign effects outside this task.
+
+## Check the delivery
+
+For a technical QC request, inspect the delivered file without registering it for edits.
+Check headers, styles, event order, empty or invalid intervals, unexpected overlaps, fonts, and required assets.
+Verify speech and cuts against matching media when available. Distinguish intentional gaps and hidden reactions from missing content.
+For packaged delivery, verify the actual tracks, language flags, attachments, and playback selection in the final container.
+Compare revisions only when the baseline and scope support that comparison. Report affected times and any missing playback evidence.
 
 ## Verify each batch
 

@@ -24,7 +24,7 @@ A local MCP server written in Rust for reading and editing ASS `Dialogue` events
 | `src/subtitle/timing.rs` | Analyze subtitle timing against frame timestamps and shot boundaries, cache keyframes/timecodes in `.keyframes/`, and apply reviewed timing patches atomically. |
 | `src/subtitle.rs` | Shared types and interfaces between subtitle modules. |
 | `build.rs` | Index the skill and language templates for inclusion in the executable. |
-| `src/project.rs` | Install the root `AGENTS.md`, six skills, shared references, Project Knowledge, and one language profile. Preserve existing files. |
+| `src/project.rs` | Install the root `AGENTS.md`, four core skills, optional Notes, shared references, Project Knowledge, and one language profile. Preserve existing files. |
 | `src/mcp.rs` | Expose operations as MCP tools. |
 | `src/main.rs` | Start the MCP server over `stdio`. |
 
@@ -74,7 +74,7 @@ Before committing Rust changes, run `nix-shell --run 'cargo fmt && cargo clippy 
 
 ## Available tools
 
-- [`initialize_project`](#initialize-a-project) installs the root `AGENTS.md`, six subtitle skills, shared references, Project Knowledge, and one editorial profile. Pass the absolute `project_path`. The optional `target_language` defaults to `pt-BR`. Set `dry_run` to `true` for a preview.
+- [`initialize_project`](#initialize-a-project) installs the root `AGENTS.md`, four core skills and optional Notes, shared references, Project Knowledge, and one editorial profile. Pass the absolute `project_path`. The optional `target_language` defaults to `pt-BR`. Set `dry_run` to `true` for a preview.
 - `prepare_subtitle`: save an original copy of an existing ASS, SSA, SRT, or WebVTT subtitle before editing it in place. Pass `source_path`. The tool creates `.autosave/` beside the subtitle and saves a file named like `episode.2026-10-08T14-30-15.123456789Z.ORIGINAL.ass`. It returns `editable_path`, `backup_path`, and the current revision. Existing original copies are never overwritten.
 - `create_ass`: create an empty `.ass` with a complete base script and style. Pass a new `destination_path` and optionally `title`, `play_res_x`, `play_res_y`, `font_name`, and `font_size`. Existing files are never overwritten. The result includes `working_path` and its initial revision.
 - `collect_fonts`: inspect fonts used by an ASS subtitle and copy their installed files. Pass `ass_path` and optionally `destination_path`. By default, it creates a `fonts/` directory beside the ASS. It reads style fonts and inline `\\fn`, `\\b`, and `\\i` overrides, checks glyph coverage with DirectWrite on Windows or Fontconfig on other platforms, and reports missing fonts, glyphs, or requested bold/italic faces in structured warnings. It copies each selected TTF, OTF, TTC, or OTC file unchanged, including variable fonts and collections. Files use organized names such as `Lato-Bold.ttf` or `Inter-Variable.ttf`. Existing files are never overwritten; a content hash is added to the name if a different file already uses it.
@@ -174,7 +174,7 @@ It creates an OKF 0.3 index and three Markdown concepts under `.agents/knowledge
 Each language directory is an [Open Knowledge Format 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md) bundle.
 Each concept has a YAML `type` field. No Python runtime or separate server is required.
 The initializer installs blank documents. It does not import, validate, or overwrite existing editorial content.
-Keep proposals in the episode Journal until approved. Use the MCP tools below for local lookups and checks.
+Keep proposals provisional until approved. Use the MCP tools below for local lookups and checks.
 
 For a manual installation, copy the guide and all four templates to the paths above.
 Remove the final `.in` extension and replace `{{target_language}}` with the target language tag.
@@ -208,22 +208,17 @@ These checks do not certify translation accuracy, compute trust tiers, or execut
 Read the first guide before subtitle file operations. Use the second guide for supporting tracks and ambiguous time matches.
 For existing projects, review preserved files and merge applicable changes into the local skills and project instructions.
 
-## Episode Journal
+## Optional episode Journal
 
-`initialize_project` installs the [Journal guide](templates/references/journal.md) and [blank template](templates/references/journal-template.md) under `.agents/references/`.
-For manual installation, copy both files to that directory.
-The installer does not create episode records. Any skill can start a Journal during production.
-
-Keep one Markdown file beside the working subtitle for each episode and target language.
-For example, use `Example.01.pt-BR.Journal.md`.
-The six skills share production status, editorial decisions, viewer note candidates, open issues, and significant changes.
-A semantic or full review confirms candidates. The optional SRT remains a separate deliverable.
-Read-only tasks leave the Journal intact.
-
-When upgrading, check the `preserved` list and `agents_md`. Merge the Journal and Project Knowledge instructions into customized files as needed.
-Retain existing records and carry forward relevant decisions without duplicating separate logs.
+The installer provides a [guide](templates/references/journal.md) and a [blank template](templates/references/journal-template.md).
+Create a Journal only when the user or project requests one. Keep decisions, unresolved issues, and requested notes together.
+Notes can use a separate approved list. No episode log is required.
 
 ## Subtitle skills
+
+Each core skill checks its own output. For a final QC request, follow the project instructions and check only the relevant areas.
+Notes is installed by default and runs only on request.
+When upgrading, compare preserved instructions with a fresh installation. The installer leaves old QC files and local changes intact.
 
 For manual installation, copy `templates/references/` to `.agents/references/`.
 Copy each required directory from `templates/skills/` to `.agents/skills/`. Include its `references/` and `agents/` directories.
@@ -232,10 +227,9 @@ Copy each required directory from `templates/skills/` to `.agents/skills/`. Incl
 - [Subtitle translation](templates/skills/subtitle-translation/SKILL.md) translates selected events, excerpts, or complete episodes. It reads the editorial profile for the requested target language. It does not require the preparation skill.
 - [Subtitle review](templates/skills/subtitle-review/SKILL.md) checks existing translations from any source. Choose `semantic` for accuracy or `editorial` for writing alone. The default `full` mode checks both. Editorial review needs no source track. Each mode supports a report without file changes.
 - [Subtitle typesetting](templates/skills/subtitle-typesetting/SKILL.md) covers signs, titles, lyrics, and positioned dialogue. Use it to inspect a composition, fit approved text, or create and repair effects. Check the result with a separate renderer.
-- [Subtitle QC](templates/skills/subtitle-qc/SKILL.md) checks a release candidate or a selected scope. The default audit leaves files intact. Request fixes to correct confirmed local defects and verify the new revision.
 - [Subtitle notes](templates/skills/subtitle-notes/SKILL.md) creates or checks a separate SRT track from confirmed review entries. It uses the reviewed passages to time each explanation and leaves the main subtitle intact.
 
-For manual installation, copy the target profile from `templates/languages/` to `.agents/languages/`. Translation, review, viewer notes, and language checks during QC use this profile. Keep show-specific conventions in your project.
+For manual installation, copy the target profile from `templates/languages/` to `.agents/languages/`. Translation, Review, and Notes use this profile. Keep show-specific conventions in your project.
 
 The [style profile](templates/skills/subtitle-technical/references/styles.md) describes `Default`, `Song`, and `Sign`. The [font reference](templates/skills/subtitle-technical/references/fonts.md) covers font selection, local overrides, and coverage checks. The server still creates only `Default`. Assigning a style to an event does not create its definition.
 

@@ -1,17 +1,17 @@
 ---
 name: subtitle-typesetting
-description: Compose, adapt, or inspect ASS signs, titles, lyrics, and positioned dialogue. Use for visual matching, translated text fit, local font choices, placement, layers, motion, and effects. Use Aegisub.MCP for ASS edits. Leave translation, global style setup, and general dialogue timing to separate tasks.
+description: Compose, adapt, or run visual QC on ASS signs, titles, lyrics, and positioned dialogue. Use for visual matching, translated text fit, local font choices, placement, layers, motion, and effects. Use Aegisub.MCP for ASS edits. Leave translation, global style setup, and general dialogue timing to separate tasks.
 ---
 
 # Typeset subtitles
 
 Match the function and appearance of the on-screen element. Keep the approved wording readable throughout the shot. Work with any project, language, or existing ASS style. No previous skill is required.
 
-After each authorized batch, update the [episode Journal](../../references/journal.md). Record significant visual adaptations and pending render checks.
+If requested, use the [episode Journal](../../references/journal.md) for visual decisions or pending render checks.
 For inspections, proposals, and previews, leave files intact.
 
 Use [Project Knowledge](../../references/knowledge.md) to check approved sign text and recurring visual decisions.
-Flag conflicts in the Journal during production. Leave permanent entries unchanged.
+Report conflicts. Leave permanent entries unchanged.
 
 ## Select the task
 
@@ -38,6 +38,10 @@ Before file work, read [MCP file operations](../../references/mcp.md), then use 
 - Test one representative occurrence before you repeat a design. Recheck the geometry and timing of each occurrence.
 
 ## Verify and deliver
+
+For visual QC, check the rendered text at entry, during motion, and at exit on the matching video.
+Check contrast, clipping, masks, collisions with dialogue, and font substitutions. Prefer the simplest readable composition.
+When only a still or a neutral background is available, identify what remains unverified.
 
 Follow [Verification](references/verification.md) after each batch. Check the exact file changes separately from the rendered appearance. Recheck any frame that an edit invalidates.
 

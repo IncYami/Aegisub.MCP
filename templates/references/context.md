@@ -52,7 +52,7 @@ For an isolated check, use `get_event` on the working file with `id` and the sam
 
 Read accepted matches in `contexts` under each track name.
 With `diagnose_context: true`, inspect `context_diagnostics` for each track.
-Check `withheld_ids` even when the server returns an accepted match. A withheld candidate can contain an adjacent clause.
+If a clause seems incomplete or contradictory, check adjacent events first. Inspect relevant `withheld_ids` only if needed.
 
 The default proximity window is 500 ms. Set `proximity_ms` to zero to disable nearby matches.
 Proximity applies only when no event overlaps. It cannot correct an offset between cuts.
@@ -69,5 +69,5 @@ Keep the source timing intact.
 - For a viewer note, distinguish the evidence passage from the reveal point and display interval.
   Recheck all three after a timing or wording change. Never transfer approval by ID alone.
 
-If evidence conflicts, follow the project source policy. During production, record consequential uncertainty in the [episode Journal](journal.md).
+If evidence conflicts, follow the project source policy. Report consequential uncertainty in the response or requested [episode Journal](journal.md).
 For a read-only request, report the unresolved passage in the response.

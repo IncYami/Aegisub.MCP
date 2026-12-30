@@ -1,50 +1,20 @@
 # <series> — <episode> — <language>
 
-- Cut and working subtitle: <cut and path>
+<!-- Keep only relevant sections. Identify the cut and working subtitle when needed. -->
 
-## Production status
+## Decisions
 
-| Stage | State | Scope and revision |
-| --- | --- | --- |
-| Technical | Not started | |
-| Translation | Not started | |
-| Semantic review | Not started | |
-| Editorial review | Not started | |
-| Typesetting | Not started | |
-| Notes | Not started | |
-| QC | Not started | |
-
-## Editorial decisions
-
-<!-- D001 — Topic
-Track, events, time range, revision
-Choice and reason
--->
-
-## Viewer notes
-
-- Review scope: Unspecified
-- List status: Open
-
-<!-- N001 — Topic
-State: Proposed
-Origin, source track, and cut
-Source revision
-Evidence events and time range
-Reveal point in the reviewed subtitle
-Display interval in the optional SRT
-Evidence and mechanism
-Remaining loss and point to explain
-Review decision or missing evidence
--->
+<!-- D001 — Passage, choice, and reason -->
 
 ## Open issues
 
-<!-- P001 — Topic
-Affected scope and locator
-Responsible skill and required evidence
--->
+<!-- P001 — Passage and missing evidence -->
 
-## Change history
+## Viewer notes
 
-<!-- Date or revision — Stage — Scope — Significant change and related IDs -->
+<!-- Reviewed scope and list status (open or complete)
+N001 — Proposed, pending, confirmed, or rejected
+Source track, evidence events, time, and revision if relevant
+Mechanism, remaining loss, and review decision
+Reveal point and optional SRT display interval
+Delivery status and delivered IDs, if requested -->

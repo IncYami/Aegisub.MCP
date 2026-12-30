@@ -21,7 +21,7 @@ Check neighboring lines. After a structural edit, use the full ASS audit and ver
 3. For a unique correction within one text span, use `replace_segment`. Never cross an override block.
 4. For a whole event, use `replace_text`. For related events, use `replace_text_batch` with distinct IDs.
 5. Leave drawings and read-only effects intact. Record proposed corrections that require manual formatting.
-6. Verify each batch before updating the episode Journal.
+6. Verify each batch against the intended corrections.
 
 ## Verify the result
 

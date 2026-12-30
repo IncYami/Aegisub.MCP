@@ -505,7 +505,7 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Initialize a subtitle project at an absolute project_path. Create AGENTS.md at the project root. Install six subtitle skills, shared guides for MCP operations, track comparison, the Journal, and Project Knowledge, the target_language profile, and the OKF 0.3 index, glossary, character, and decision templates (default pt-BR) under .agents. The generated AGENTS.md links to the installed skills and references. Render knowledge templates for the canonical supported language tag. Preserve existing files, including customized knowledge files. Preflight all destinations before writing. Do not create an episode journal. Report relative .agents paths in created, would_create, unchanged, and preserved. Report the root file status in agents_md. Set dry_run to true to preview the changes."
+        description = "Initialize a subtitle project at an absolute project_path. Install AGENTS.md, four core skills with built-in quality checks, optional Notes, shared guides, a target_language profile (default pt-BR), and OKF 0.3 templates. Preserve existing files. Never create an episode Journal. Set dry_run to true for a preview. Report the root file status in agents_md and relative .agents paths in created, would_create, unchanged, and preserved."
     )]
     fn initialize_project(
         &self,

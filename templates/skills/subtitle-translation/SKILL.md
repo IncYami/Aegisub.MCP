@@ -7,10 +7,10 @@ description: Translate anime dialogue, narration, signs, and lyrics into the req
 
 Produce natural, accurate subtitles that preserve character voice and narrative timing. No previous workflow stage is necessary.
 
-For production work, follow the [episode Journal](../../references/journal.md). Update it in place after each completed batch. Do not write to it for read-only checks or previews.
+If requested, use the [episode Journal](../../references/journal.md) for consequential choices or unresolved readings.
 
 Consult [Project Knowledge](../../references/knowledge.md) for source forms, character voices, and recurring decisions.
-Keep proposals in the Journal. Leave permanent entries unchanged.
+Keep proposals provisional. Leave permanent entries unchanged.
 
 ## Resolve the request
 
@@ -32,9 +32,13 @@ Read [Sources and terminology](references/sources.md) to identify which evidence
 - For a supplied excerpt or a text-only request, return the translation in the requested format. Preserve any IDs, timestamps, speaker labels, numbered markers, and line breaks, including `\N`. Keep emphasis on the corresponding words. Do not create a subtitle file or require a server.
 - For selections, use adjacent events as context only. For unfinished work, identify confirmed gaps before editing. Leave completed translations intact.
 - Apply [Dialogue, signs, and songs](references/translation.md) to the requested content. Translate complete thoughts across the existing cuts. Keep each speaker, fact, and reveal in its intended interval.
-- Follow [Journal entries](references/notes.md) to record significant decisions and unresolved source questions as work progresses.
+- If viewer notes are requested, propose only significant losses. Give the passage, evidence, and point to explain.
+  Leave approval to semantic or full review. Return candidates directly when no Journal is requested.
 
 ## Check the result
+
+Check the selected dialogue, signs, and songs for missing clauses, accidental duplicates, unfinished text, and visible placeholders.
+Check intentional foreign text and approved omissions before flagging a defect. Verify each reveal across adjacent events.
 
 1. Read continuous scenes in the target language. Check voice, natural phrasing, punctuation, and reading effort against the editorial profile.
 2. Compare the result with the source. Check negation, certainty, names, repeated motifs, and the order of reveals.
