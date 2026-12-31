@@ -588,7 +588,7 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Measure one ASS sign. Use the same fonts_dir as render_frames. Check collisions only between signs. Use sign_styles for additional sign styles and collision_padding for spacing. Keep dialogue in previews. Exclude only intentional layers with allow_overlap_ids. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Check detection.rows for candidate IDs in spatial order. Select one region_id for fitting or pass region_ids with inspect and generate_mask for static masks. Create and adapt fit uppercase visible lettering. Set generate_mask with video_path to check a flat background and propose a separate ASS drawing. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
+        description = "Measure an ASS sign. In create mode, use group_targets for 2 to 8 labels with one font size. Put event_id first. Check group_proposals by ASS event ID. Use the same fonts_dir as render_frames. Check collisions only between signs. Use sign_styles for additional sign styles and collision_padding for spacing. Keep dialogue in previews. Exclude only intentional layers with allow_overlap_ids. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Check detection.rows for candidate IDs in spatial order. Select one region_id for fitting or pass region_ids with inspect and generate_mask for static masks. Create and adapt fit uppercase visible lettering. Set generate_mask with video_path to check a flat background and propose a separate ASS drawing. Verify refined static mask bounds near rules and adjacent text. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
     )]
     fn analyze_typesetting(
         &self,
@@ -1079,6 +1079,93 @@ mod tests {
                 .is_file()
         );
         assert!(!root.join("journal.md").exists());
+        assert!(server.editable_files.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn grouped_signs_share_a_size_and_ignore_dialogue_without_writes() {
+        if !std::process::Command::new("ffmpeg")
+            .arg("-filters")
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(" ass "))
+        {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("labels.ass");
+        let path = file.to_str().unwrap();
+        subtitle::create_ass(
+            path,
+            &subtitle::AssTemplateOptions {
+                title: "Labels".into(),
+                play_res_x: 640,
+                play_res_y: 360,
+                font_name: "Arial".into(),
+                font_size: Some(24),
+            },
+        )
+        .unwrap();
+        let mut data = fs::read_to_string(&file).unwrap();
+        let style = data
+            .lines()
+            .find(|line| line.starts_with("Style: Default,"))
+            .unwrap();
+        data = data.replace(
+            style,
+            &format!("{style}\n{}", style.replace("Default,", "SIGN,")),
+        );
+        for (style, text) in [
+            ("SIGN", "a"),
+            ("SIGN", "sample label"),
+            ("Default", r"{\an5\pos(160,180)}Dialogue"),
+        ] {
+            data.push_str(&format!(
+                "Dialogue: 0,0:00:01.00,0:00:02.00,{style},,0,0,0,,{text}\n"
+            ));
+        }
+        fs::write(&file, &data).unwrap();
+        let revision = serde_json::to_value(
+            subtitle::get_event_with_context(path, 1, false, &[], 500).unwrap(),
+        )
+        .unwrap();
+        let server = SubtitleServer::default();
+        let make = |x| {
+            server.analyze_typesetting(Parameters(
+                serde_json::from_value(serde_json::json!({
+                    "ass_path":path, "expected_revision":revision["revision"], "event_id":1,
+                    "mode":"create","min_font_size":18,"max_font_size":42,"min_scale_x":90,
+                    "group_targets":[
+                        {"event_id":1,"target":{"x":40,"y":150,"width":240,"height":60}},
+                        {"event_id":2,"target":{"x":x,"y":150,"width":156,"height":60}}
+                    ]
+                }))
+                .unwrap(),
+            ))
+        };
+        let good = make(360);
+        let result = good
+            .structured_content
+            .as_ref()
+            .expect("Expected grouped sign proposals");
+        assert_eq!(result["fits"], true, "{result}");
+        let labels = &result["group_proposals"];
+        assert_eq!(labels["1"], result["proposal"]);
+        assert_eq!(labels["1"]["font_size"], labels["2"]["font_size"]);
+        assert!(
+            labels["2"]["raw_text"]
+                .as_str()
+                .unwrap()
+                .ends_with("SAMPLE LABEL")
+        );
+        let conflict = make(82);
+        if let Some(report) = conflict.structured_content {
+            assert_eq!(report["fits"], false, "{report}");
+            assert!(report.get("group_proposals").is_none());
+            assert!(report.get("proposal").is_none());
+        } else {
+            assert_eq!(conflict.is_error, Some(true));
+        }
+        assert_eq!(fs::read_to_string(file).unwrap(), data);
         assert!(server.editable_files.lock().unwrap().is_empty());
     }
 

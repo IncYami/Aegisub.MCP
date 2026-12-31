@@ -83,13 +83,23 @@ impl Request<'_> {
         cache: &mut std::collections::BTreeMap<u64, RgbaImage>,
     ) -> Result<std::result::Result<Proposal, &'static str>> {
         let (start, end) = self.interval;
-        let (first, last) = match self.path() {
+        let (mut first, mut last) = match self.path() {
             Ok(p) => p,
             Err(reason) => return Ok(Err(reason)),
         };
-        let color = match mask::measure(image, self.source, self.size) {
-            Ok(c) => c,
-            Err(reason) => return Ok(Err(reason)),
+        let (color, target) = match self.motion {
+            None => match mask::fit(image, self.source, self.size) {
+                Ok((fitted, color)) => {
+                    last = (fitted.x, fitted.y);
+                    first = fitted.clone();
+                    (color, fitted)
+                }
+                Err(reason) => return Ok(Err(reason)),
+            },
+            Some(_) => match mask::measure(image, self.source, self.size) {
+                Ok(color) => (color, self.source.clone()),
+                Err(reason) => return Ok(Err(reason)),
+            },
         };
         let inset = 50.min((end - start) / 12);
         let mut times = if let Some(track) = self.motion {
@@ -127,7 +137,11 @@ impl Request<'_> {
                     image.height(),
                 )?),
             };
-            let other = match mask::measure(frame, &rect, self.size) {
+            let other = match if self.motion.is_some() {
+                mask::measure(frame, &rect, self.size)
+            } else {
+                mask::verify_fit(frame, &rect, self.size)
+            } {
                 Ok(c) => c,
                 Err(reason) => return Ok(Err(reason)),
             };
@@ -140,7 +154,7 @@ impl Request<'_> {
             raw_text: drawing(&first, last, color),
             background_rgb: format!("#{r:02X}{g:02X}{b:02X}"),
             sample_times_ms: times,
-            target: self.source.clone(),
+            target,
         }))
     }
 }

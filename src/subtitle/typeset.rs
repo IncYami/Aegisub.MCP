@@ -20,6 +20,12 @@ pub struct TargetRect {
     pub height: u32,
 }
 
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
+pub struct GroupTarget {
+    pub event_id: usize,
+    pub target: TargetRect,
+}
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TypesettingArgs {
@@ -37,6 +43,9 @@ pub struct TypesettingArgs {
     pub allow_overlap_ids: Vec<usize>,
     pub expected_revision: String,
     pub event_id: usize,
+    /// Create one coordinated typography proposal for these events. The first event must match event_id.
+    #[serde(default)]
+    pub group_targets: Vec<GroupTarget>,
     /// Use a known rectangle in PlayRes units or supply video_path for detection.
     pub target: Option<TargetRect>,
     pub video_path: Option<String>,
@@ -72,7 +81,7 @@ pub struct PixelRect {
     pub height: u32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct TypesettingProposal {
     pub raw_text: String,
     pub id: usize,
@@ -102,6 +111,8 @@ pub struct TypesettingResult {
     pub overlaps: Vec<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub proposal: Option<TypesettingProposal>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub group_proposals: std::collections::BTreeMap<usize, TypesettingProposal>,
     pub warnings: Vec<String>,
 }
 
@@ -255,6 +266,77 @@ fn validate_ids(ids: &[usize], limit: usize) -> Result<()> {
     Ok(())
 }
 
+type Proposals = std::collections::BTreeMap<usize, TypesettingProposal>;
+
+fn fit_group(
+    args: &TypesettingArgs,
+    doc: &Document,
+    size: (u32, u32),
+    sample_ms: u64,
+    obstacles: &[collision::Obstacle],
+    draw: &impl Fn(usize, &str, u64) -> Result<image::RgbaImage>,
+) -> Result<Option<(Proposals, PixelRect)>> {
+    let lo = args.min_font_size.unwrap_or((size.1 / 45).max(8));
+    let hi = args.max_font_size.unwrap_or_else(|| {
+        args.group_targets
+            .iter()
+            .map(|g| (g.target.height * 2).min(512))
+            .min()
+            .unwrap_or(512)
+    });
+    if lo == 0 || hi > 1024 || lo > hi {
+        return Err(error("Use font sizes from 1 to 1024 in ascending order"));
+    }
+    let pad = args.collision_padding;
+    let minimum_scale = args.min_scale_x.unwrap_or(100);
+    largest(lo, hi, |font_size| {
+        let mut proposals = Proposals::new();
+        let mut bounds = Vec::new();
+        for member in &args.group_targets {
+            let id = member.event_id;
+            let target = &member.target;
+            let (prefix, tag, suffix, _) =
+                candidate(&doc.events[id - 1].raw_text, target, args.mode)?;
+            let make = |scale: u32| -> Result<Option<(TypesettingProposal, PixelRect)>> {
+                let scale_x = (scale != 100).then_some(scale);
+                let width = scale_x.map(|s| format!(r"\fscx{s}")).unwrap_or_default();
+                let raw_text = format!("{prefix}{tag}{font_size}{width}{suffix}");
+                let Some(b) = alpha_bounds(&draw(id, &raw_text, sample_ms)?) else {
+                    return Ok(None);
+                };
+                if !within(&b, target)
+                    || edge(&b, size)
+                    || !collision::hits(&b, obstacles, pad).is_empty()
+                    || bounds
+                        .iter()
+                        .any(|prior| collision::intersects(prior, &b, pad))
+                {
+                    return Ok(None);
+                }
+                Ok(Some((
+                    TypesettingProposal {
+                        id,
+                        raw_text,
+                        font_size,
+                        scale_x,
+                    },
+                    b,
+                )))
+            };
+            let fit = match make(100)? {
+                Some(ok) => Some(ok),
+                None => largest(minimum_scale, 99, make)?,
+            };
+            let Some((proposal, b)) = fit else {
+                return Ok(None);
+            };
+            proposals.insert(id, proposal);
+            bounds.push(b);
+        }
+        Ok(Some((proposals, bounds.remove(0))))
+    })
+}
+
 pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     let path = Path::new(&args.ass_path);
     if !path
@@ -291,6 +373,72 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     if start >= end {
         return Err(error("Expected a positive event duration"));
     }
+    let grouped = !args.group_targets.is_empty();
+    if grouped {
+        if !matches!(args.mode, TypesettingMode::Create)
+            || !(2..=8).contains(&args.group_targets.len())
+            || args.group_targets[0].event_id != args.event_id
+            || args.video_path.is_some()
+            || args.target.is_some()
+        {
+            return Err(error(
+                "Grouped typography requires create, 2 to 8 targets, the primary event first, and per-event targets only",
+            ));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let data = super::global::parse(&doc.content);
+        if !data.malformed.is_empty() || !data.duplicate_styles.is_empty() {
+            return Err(error(
+                "Check ASS formats and duplicate styles before fitting",
+            ));
+        }
+        for member in &args.group_targets {
+            if member.event_id == 0 || !seen.insert(member.event_id) {
+                return Err(error("Group targets must use distinct existing event IDs"));
+            }
+            let source = doc
+                .events
+                .iter()
+                .find(|e| e.id == member.event_id)
+                .ok_or_else(|| error("Group target references an unknown event ID"))?;
+            let mt = &member.target;
+            if mt.width == 0
+                || mt.height == 0
+                || mt.x.saturating_add(mt.width) > size.0
+                || mt.y.saturating_add(mt.height) > size.1
+            {
+                return Err(error("Every group target must fit inside PlayRes"));
+            }
+            if !collision::is_sign(&source.style, &args.sign_styles) {
+                return Err(error("Grouped typography accepts sign events only"));
+            }
+            if !data
+                .styles
+                .iter()
+                .any(|s| s.name.eq_ignore_ascii_case(&source.style))
+                || lines[member.event_id - 1]
+                    .value("Effect")
+                    .is_some_and(|v| !v.is_empty())
+            {
+                return Err(error("Check group styles and event effects before fitting"));
+            }
+            let _ = candidate(&source.raw_text, &member.target, TypesettingMode::Create)?;
+            if super::frames::ms(&source.start)? != start || super::frames::ms(&source.end)? != end
+            {
+                return Err(error("Group events must have matching time intervals"));
+            }
+        }
+        if args.track_motion
+            || args.generate_mask
+            || args.region_id.is_some()
+            || args.region_ids.is_some()
+            || args.mask_target.is_some()
+        {
+            return Err(error(
+                "Grouped typography cannot use tracking, masks, or detected regions",
+            ));
+        }
+    }
     let sample_ms = args.sample_ms.unwrap_or(start + (end - start) / 2);
     if !(start..end).contains(&sample_ms) {
         return Err(error("Choose sample_ms inside the event"));
@@ -321,7 +469,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
                 "Use a detected region for tracking or omit region_id and track_motion",
             ));
         }
-    } else if args.target.is_some() == args.video_path.is_some() {
+    } else if !grouped && args.target.is_some() == args.video_path.is_some() {
         return Err(error("Supply either target or video_path"));
     }
     if args.video_path.is_none() && (args.region_id.is_some() || args.offset_ms != 0) {
@@ -380,7 +528,13 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         }
     }
     let selected = detection.as_ref().and_then(|d| d.selected());
-    let Some(t) = args.target.as_ref().or_else(|| selected.map(|s| &s.target)) else {
+    let group_primary_target = args.group_targets.first().map(|g| &g.target);
+    let Some(t) = args
+        .target
+        .as_ref()
+        .or_else(|| selected.map(|s| &s.target))
+        .or(group_primary_target)
+    else {
         if Document::open(path)?.revision != doc.revision {
             return Err(error("Revision changed during detection"));
         }
@@ -405,6 +559,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             sample_ms,
             bounds: None,
             proposal: None,
+            group_proposals: std::collections::BTreeMap::new(),
             overlaps: vec![],
             warnings,
             masks,
@@ -477,11 +632,13 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         )
     };
     let pad = args.collision_padding;
+    let mut allowed = args.allow_overlap_ids.clone();
+    allowed.extend(args.group_targets.iter().skip(1).map(|g| g.event_id));
     let obstacles = collision::sample(
         &doc,
         event.id,
         (start, end),
-        &args.allow_overlap_ids,
+        &allowed,
         &args.sign_styles,
         motion.is_some(),
         &draw,
@@ -501,9 +658,21 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         warnings.push("Collision checks use isolated event bounds at sampled times. Verify automatic stacking and animated layers in the composite.".into());
     }
     let mut proposal = None;
+    let mut group_proposals = std::collections::BTreeMap::new();
     let mut fit_failed = false;
     let fits = |b: &PixelRect| within(b, t) && !edge(b, size);
-    if !matches!(args.mode, TypesettingMode::Inspect) {
+    if grouped {
+        let attempt = fit_group(&args, &doc, size, sample_ms, &obstacles, &draw)?;
+        if let Some((proposals, b)) = attempt {
+            bounds = Some(b);
+            proposal = proposals.get(&event.id).cloned();
+            group_proposals = proposals;
+            overlaps.clear();
+        } else {
+            fit_failed = true;
+            warnings.push("No common font size fits. Check the spacing or split long labels at a phrase boundary.".into());
+        }
+    } else if !matches!(args.mode, TypesettingMode::Inspect) {
         let data = super::global::parse(&doc.content);
         if !data.malformed.is_empty()
             || !data.duplicate_styles.is_empty()
@@ -688,6 +857,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         sample_ms,
         bounds,
         proposal,
+        group_proposals,
         overlaps,
         warnings,
     })
@@ -740,6 +910,7 @@ mod tests {
             sign_styles: vec![],
             expected_revision: revision.clone(),
             event_id: 1,
+            group_targets: vec![],
             mode: TypesettingMode::Create,
             video_path: None,
             track_motion: false,

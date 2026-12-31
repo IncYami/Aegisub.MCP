@@ -17,7 +17,7 @@ pub(super) fn animated(raw: &str) -> bool {
         .any(|tag| raw.contains(tag))
 }
 
-fn is_sign(style: &str, extra: &[String]) -> bool {
+pub(super) fn is_sign(style: &str, extra: &[String]) -> bool {
     ["SIGN", "SIGNS", "TS", "Typesetting"]
         .into_iter()
         .chain(extra.iter().map(String::as_str))

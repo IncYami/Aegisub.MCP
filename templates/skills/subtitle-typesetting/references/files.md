@@ -99,7 +99,20 @@ Read `detection.rows` from top to bottom. Each row lists candidate IDs from left
 For one sign, use `region_id`. For several static masks in the same interval, set `mode: "inspect"`, `generate_mask: true`, and `region_ids: [2, 5, 7]`.
 Use distinct IDs from the same video, sample, and offset. Omit `target`, `mask_target`, `region_id`, and `track_motion` for a batch.
 Read `masks` by region ID. Check warnings for omitted regions. The batch shares video samples and does not assign translated text.
-Fit each label separately. Keep unrelated units, heights, and artwork visible.
+Keep unrelated units, heights, and artwork visible.
+
+### Fit a group of labels
+
+Use one group for labels with the same visual role. Fit titles and captions separately.
+In `create` mode, supply `group_targets` instead of `target`. Put the primary `event_id` first.
+Use 2 to 8 distinct sign events with identical start and end times. Use one plain line per event.
+Give each event its own rectangle in PlayRes units. Omit video, motion, and mask parameters.
+For example, use `group_targets: [{"event_id": 4, "target": {"x": 100, "y": 400, "width": 180, "height": 36}}, {"event_id": 5, "target": {"x": 300, "y": 400, "width": 180, "height": 36}}]` with `event_id: 4`.
+Use ASS event IDs here. Detection IDs identify image regions only.
+
+The server selects one font size for the group. Set `min_scale_x` to allow limited horizontal compression for individual labels.
+Check all entries in `group_proposals` by event ID. If the group does not fit, review spacing and bounds.
+Apply the approved proposals together with `update_ass_events`. Check the full composition.
 
 ### Cover source lettering on a flat background
 
@@ -108,6 +121,8 @@ For a static sign, you can supply `target` with the video. Set `mask_target` to 
 Use PlayRes units for both rectangles. Leave a small clear margin around the source ink.
 
 The server checks the background and ink at the selected time and near both ends.
+For a static mask, check the returned `target` against the source. Refinement can exclude a nearby rule or a separate block of text.
+If the result excludes required text, select a more precise rectangle. Preserve nearby graphics and identifiers.
 With `track_motion`, it checks seven samples and supports linear translation. Inspect rotation, zoom, texture, and changing colors manually.
 If a check fails, read the warnings. A text fit does not guarantee a mask.
 A mask can hide nearby artwork. Check all three views with `render_frames`.
