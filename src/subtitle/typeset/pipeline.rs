@@ -63,6 +63,15 @@ impl Scene<'_> {
         items: &[BatchItem],
     ) -> Result<TypesettingResult> {
         let groups = batch::validate(args, items, self.size)?;
+        let mut references = BTreeMap::new();
+        for item in items {
+            if let Some(id) = item.reference_id {
+                references.insert(
+                    item.event_id,
+                    continuity::read(self.doc, args, item.event_id, id)?,
+                );
+            }
+        }
         let video = args
             .video_path
             .as_deref()
@@ -233,6 +242,15 @@ impl Scene<'_> {
                     let clear = nearby(sample);
                     candidates.retain(|area| clear.contains(area));
                 }
+                if let Some(reference) = references.get(&item.event_id) {
+                    let frames: Vec<_> = std::iter::once(&frame).chain(cache.values()).collect();
+                    expansion::prefer_anchor(
+                        &mut candidates,
+                        reference.position,
+                        self.size,
+                        &frames,
+                    );
+                }
                 let mut selected = None;
                 for area in candidates {
                     let b = pixels(&area);
@@ -278,7 +296,23 @@ impl Scene<'_> {
         let mut results = BTreeMap::new();
         for indices in groups {
             let group: Vec<_> = indices.iter().map(|&i| members[i].clone()).collect();
-            let variant = if let Some(candidates) = &args.font_candidates {
+            let mut templates = group
+                .iter()
+                .filter_map(|member| references.get(&member.event_id));
+            let reference = templates.next();
+            let variant = if let Some(reference) = reference {
+                if templates.any(|other| {
+                    other.font_size != reference.font_size
+                        || other.family != reference.family
+                        || other.bold != reference.bold
+                        || other.spacing != reference.spacing
+                }) {
+                    return Err(error(
+                        "Use matching reference faces, spacing and sizes within a group",
+                    ));
+                }
+                family::reference_variant(self, args, &group, reference)?
+            } else if let Some(candidates) = &args.font_candidates {
                 let visual_members = indices
                     .iter()
                     .map(|&index| (items[index].event_id, sources[index].clone()))
@@ -308,7 +342,10 @@ impl Scene<'_> {
                 args,
                 self,
                 &group,
-                variant.as_ref(),
+                GroupStyle {
+                    variant: variant.as_ref(),
+                    reference,
+                },
                 &appearances,
                 blocked,
                 &variant_draw,
@@ -321,6 +358,22 @@ impl Scene<'_> {
             };
             for (index, bounds) in indices.into_iter().zip(bounds) {
                 let id = items[index].event_id;
+                if let Some(reference) = reference
+                    && proposals[&id].font_size != reference.font_size
+                {
+                    warnings.push(format!(
+                        "Event {id}: reduced reference size {} to {} for this group.",
+                        reference.font_size, proposals[&id].font_size
+                    ));
+                }
+                if let Some(reference) = references.get(&id) {
+                    let target = &members[index].target;
+                    if (target.x + target.width / 2, target.y + target.height / 2)
+                        != reference.position
+                    {
+                        warnings.push(format!("Event {id}: used the current scene position instead of the reference anchor."));
+                    }
+                }
                 results.insert(
                     id,
                     Placement {

@@ -3,6 +3,7 @@ use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 mod batch;
+mod continuity;
 mod expansion;
 mod family;
 mod pipeline;
@@ -69,6 +70,8 @@ pub struct TypesettingArgs {
     /// Place translated lettering near the source sign without a mask.
     #[serde(default)]
     pub complementary: bool,
+    /// For one complementary sign, reuse the style and anchor of a static sign from another scene.
+    pub reference_id: Option<usize>,
     /// Optional source lettering bounds in PlayRes units. Defaults to the selected region.
     pub mask_target: Option<TargetRect>,
     /// Optional 1-based candidate ID from the same video and sample.
@@ -343,16 +346,27 @@ fn validate_members(
     Ok(())
 }
 
+struct GroupStyle<'a> {
+    variant: Option<&'a super::font_collect::FontVariant>,
+    reference: Option<&'a continuity::Reference>,
+}
+
 fn fit_group(
     args: &TypesettingArgs,
     scene: &pipeline::Scene<'_>,
     members: &[GroupTarget],
-    font_variant: Option<&super::font_collect::FontVariant>,
+    style: GroupStyle<'_>,
     appearances: &std::collections::BTreeMap<usize, typography::Appearance>,
     blocked: impl Fn(usize, &PixelRect) -> bool,
     draw: &impl Fn(usize, &str, u64) -> Result<image::RgbaImage>,
 ) -> Result<Option<(Proposals, Vec<PixelRect>)>> {
     let (doc, size, sample_ms) = (scene.doc, scene.size, scene.sample_ms);
+    let font_variant = style.variant;
+    let spacing = style
+        .reference
+        .and_then(|r| r.spacing)
+        .map(|n| format!(r"\fsp{n}"))
+        .unwrap_or_default();
     let lo = args.min_font_size.unwrap_or_else(|| {
         let default = (size.1 / 45).max(8);
         if args.batch.is_some() {
@@ -371,9 +385,15 @@ fn fit_group(
     if lo == 0 || hi > 1024 || lo > hi {
         return Err(error("Use font sizes from 1 to 1024 in ascending order"));
     }
+    let hi = style
+        .reference
+        .map_or(hi, |r| r.font_size.min(args.max_font_size.unwrap_or(1024)));
+    if hi < lo {
+        return Err(error("The reference size is below the minimum font size"));
+    }
     let pad = args.collision_padding;
     let minimum_scale = args.min_scale_x.unwrap_or(100);
-    largest(lo, hi, |font_size| {
+    let trial = |font_size| {
         let mut proposals = Proposals::new();
         let mut bounds = Vec::new();
         for member in members {
@@ -386,7 +406,7 @@ fn fit_group(
                 .map(|appearance| {
                     if args.complementary {
                         appearance.complementary_tags(font_size)
-                    } else if font_variant.is_some() {
+                    } else if font_variant.is_some() || style.reference.is_some() {
                         appearance.tags_without_weight()
                     } else {
                         appearance.tags()
@@ -399,8 +419,9 @@ fn fit_group(
                 let variant_tags = font_variant
                     .map(|variant| variant.tags())
                     .unwrap_or_default();
-                let raw_text =
-                    format!("{prefix}{tag}{font_size}{width}{appearance}{variant_tags}{suffix}");
+                let raw_text = format!(
+                    "{prefix}{tag}{font_size}{width}{spacing}{appearance}{variant_tags}{suffix}"
+                );
                 let Some(b) = alpha_bounds(&draw(id, &raw_text, sample_ms)?) else {
                     return Ok(None);
                 };
@@ -434,7 +455,14 @@ fn fit_group(
             bounds.push(b);
         }
         Ok(Some((proposals, bounds)))
-    })
+    };
+    if style.reference.is_some() {
+        if let Some(exact) = trial(hi)? {
+            return Ok(Some(exact));
+        }
+        return largest(lo, hi - 1, trial);
+    }
+    largest(lo, hi, trial)
 }
 
 pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResult> {
@@ -486,6 +514,11 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
         return Err(error("Choose sample_ms inside the event"));
     }
     let single_complement = args.complementary && args.batch.is_none();
+    if args.reference_id.is_some() && !single_complement {
+        return Err(error(
+            "Use reference_id with a single complementary sign or set it on each batch item",
+        ));
+    }
     if args.complementary {
         if !matches!(args.mode, TypesettingMode::Create)
             || args.video_path.is_none()
@@ -507,6 +540,7 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
             }
             let item = BatchItem {
                 event_id: args.event_id,
+                reference_id: args.reference_id.take(),
                 region_id: args.region_id.take(),
                 mask_target: args.target.take(),
                 target: None,
@@ -798,7 +832,10 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
             &args,
             &plan,
             &args.group_targets,
-            chosen_variant.as_ref(),
+            GroupStyle {
+                variant: chosen_variant.as_ref(),
+                reference: None,
+            },
             &Default::default(),
             |_, b| !collision::hits(b, &obstacles, pad).is_empty(),
             &draw,
@@ -1067,6 +1104,7 @@ mod tests {
             track_motion: false,
             generate_mask: false,
             complementary: false,
+            reference_id: None,
             mask_target: None,
             region_id: None,
             region_ids: None,

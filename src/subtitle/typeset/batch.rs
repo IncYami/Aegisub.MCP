@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 #[serde(deny_unknown_fields)]
 pub struct BatchItem {
     pub event_id: usize,
+    /// Static sign from a separate scene in this ASS file. Use the same role in the layout.
+    pub reference_id: Option<usize>,
     pub region_id: Option<usize>,
     /// Original lettering bounds for a mask or complementary placement.
     pub mask_target: Option<TargetRect>,

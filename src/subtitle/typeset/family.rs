@@ -129,6 +129,53 @@ fn visual_distance(a: InkFeatures, b: InkFeatures) -> f64 {
         + (a.vertical_ratio - b.vertical_ratio).abs() * 0.2
 }
 
+/// Reuse a face only when it is approved and covers every new label.
+pub(super) fn reference_variant(
+    scene: &pipeline::Scene<'_>,
+    args: &TypesettingArgs,
+    members: &[GroupTarget],
+    reference: &continuity::Reference,
+) -> Result<Option<font_collect::FontVariant>> {
+    let Some(name) = reference.family.as_deref() else {
+        let style = &scene.doc.events[members[0].event_id - 1].style;
+        if members.iter().any(|m| {
+            !scene.doc.events[m.event_id - 1]
+                .style
+                .eq_ignore_ascii_case(style)
+        }) {
+            return Err(error(
+                "Use one ASS style for references that inherit their font",
+            ));
+        }
+        return Ok(None);
+    };
+    let candidates = args
+        .font_candidates
+        .as_deref()
+        .ok_or_else(|| error("Supply approved font_candidates to verify the reference face"))?;
+    let text = members
+        .iter()
+        .map(|m| uppercase_visible_text(&scene.doc.events[m.event_id - 1].raw_text))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let faces =
+        font_collect::eligible_variants(candidates, scene.fonts.directory().as_deref(), &text)
+            .map_err(error)?;
+    let face = faces
+        .into_iter()
+        .find(|f| {
+            f.ass_name.eq_ignore_ascii_case(name)
+                && Some(f.bold) == reference.bold
+                && f.weight >= 250
+        })
+        .ok_or_else(|| {
+            error(format!(
+                "Reference face {name} is unavailable, unapproved, or missing glyphs"
+            ))
+        })?;
+    Ok(Some(face))
+}
+
 pub(super) fn choose_variant(
     scene: &pipeline::Scene<'_>,
     candidates: &[String],

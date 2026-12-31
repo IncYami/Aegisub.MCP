@@ -465,6 +465,28 @@ For a batch, check `appearance.outline_rgb` and the proposed ASS tags. Set `matc
 The server proposes text only. Preview the composite before applying it.
 See the [placement workflow](templates/skills/subtitle-typesetting/references/files.md#place-text-near-the-original).
 
+### Match typography across scenes
+
+Use `reference_id` for a single complementary sign or set it per item in a static batch.
+Use a nonoverlapping sign from the same ASS revision. The reference identifies a layout role, not a text match.
+For example, use these fields with the current video, file, revision, and approved font candidates.
+
+```json
+{
+  "mode": "create",
+  "complementary": true,
+  "event_id": 21,
+  "batch": [
+    {"event_id": 21, "reference_id": 4, "region_id": 1, "group": "labels"},
+    {"event_id": 22, "reference_id": 5, "region_id": 2, "group": "labels"}
+  ]
+}
+```
+
+The server checks the face against the allowed families and new glyphs. It tries the reference size before reducing it.
+Complementary placement checks the previous anchor against current artwork and other signs. Masks use the current geometry.
+Review warnings and preview the new contrast. See the [reference requirements](templates/skills/subtitle-typesetting/references/files.md#match-a-recurring-sign).
+
 ### Plan static signs in one call
 
 For simultaneous signs on a flat background, call `analyze_typesetting` once with `mode: "create"`, `video_path`, `generate_mask: true`, and `batch`.

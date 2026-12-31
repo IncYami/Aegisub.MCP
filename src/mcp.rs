@@ -588,7 +588,7 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Measure an ASS sign. To keep original lettering visible, use create with video_path and complementary=true. Identify the original with region_id or target. Prefer centered placement below the original. Check adaptive outlines over artwork and alternate positions above or in decorative bands. For 1 to 16 simultaneous static signs, use batch with video_path and either complementary or generate_mask. Map each event to region_id or mask_target. Omit item target for complementary placement or automatic expansion around masks. Use group for a shared size. Check appearance or set match_typography false to skip color, bold and blur estimates. Put event_id first. Read batch_results by event ID. In create mode, use group_targets for 2 to 8 labels with one font size. Put event_id first. Check group_proposals by ASS event ID. Optionally pass 1 to 8 approved font_candidates in create mode with video_path to choose a visually similar local or installed font variant. One variant is selected per group. Results report the approved base family in font_family and the verified face in font_variant. Use the same fonts_dir as render_frames. Check collisions only between signs. Use sign_styles for additional sign styles and collision_padding for spacing. Keep dialogue in previews. Exclude only intentional layers with allow_overlap_ids. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Check detection.rows for candidate IDs in spatial order. Select one region_id for fitting or pass region_ids with inspect and generate_mask for static masks. Create and adapt fit uppercase visible lettering. Set generate_mask with video_path to check a flat background and propose a separate ASS drawing. Verify refined static mask bounds near rules and adjacent text. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
+        description = "Measure an ASS sign. To keep original lettering visible, use create with video_path and complementary=true. Identify the original with region_id or target. Prefer centered placement below the original. Check adaptive outlines over artwork and alternate positions above or in decorative bands. For recurring signs, use reference_id on a single complementary sign or each batch item. Supply a static sign ID from another scene in the same ASS and approve explicit faces with font_candidates. Check warnings for size or position changes. For 1 to 16 simultaneous static signs, use batch with video_path and either complementary or generate_mask. Map each event to region_id or mask_target. Omit item target for complementary placement or automatic expansion around masks. Use group for a shared size. Check appearance or set match_typography false to skip color, bold and blur estimates. Put event_id first. Read batch_results by event ID. In create mode, use group_targets for 2 to 8 labels with one font size. Put event_id first. Check group_proposals by ASS event ID. Optionally pass 1 to 8 approved font_candidates in create mode with video_path to choose a visually similar local or installed font variant. One variant is selected per group. Results report the approved base family in font_family and the verified face in font_variant. Use the same fonts_dir as render_frames. Check collisions only between signs. Use sign_styles for additional sign styles and collision_padding for spacing. Keep dialogue in previews. Exclude only intentional layers with allow_overlap_ids. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Check detection.rows for candidate IDs in spatial order. Select one region_id for fitting or pass region_ids with inspect and generate_mask for static masks. Create and adapt fit uppercase visible lettering. Set generate_mask with video_path to check a flat background and propose a separate ASS drawing. Verify refined static mask bounds near rules and adjacent text. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
     )]
     fn analyze_typesetting(
         &self,
@@ -1553,6 +1553,7 @@ mod tests {
                 "Dialogue: 0,0:00:00.00,0:00:00.96,{style},,0,0,0,,{text}\n"
             ));
         }
+        script.push_str("Dialogue: 0,0:00:02.00,0:00:03.00,SIGN,,0,0,0,,{\\an5\\pos(115,135)\\q2\\fs12\\fsp1}EARLIER\n");
         fs::write(path, &script).unwrap();
         let revision =
             serde_json::to_value(subtitle::inspect_ass(path).unwrap()).unwrap()["revision"].clone();
@@ -1577,6 +1578,22 @@ mod tests {
         let single = run(json!({"target":left}));
         assert_eq!(single["fits"], true, "{single}");
         assert_eq!(single["source_target"], left);
+        let recurring = run(json!({"target":left,"reference_id":4}));
+        assert_eq!(recurring["fits"], true, "{recurring}");
+        let raw = recurring["proposal"]["raw_text"].as_str().unwrap();
+        assert!(
+            raw.contains(r"\pos(115,135)") && raw.contains(r"\fs12\fsp1") && raw.ends_with("DAY"),
+            "{raw}"
+        );
+        let smaller = run(json!({"target":left,"reference_id":4,"max_font_size":10}));
+        assert_eq!(smaller["proposal"]["font_size"], 10, "{smaller}");
+        assert!(
+            smaller["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|w| w.as_str().unwrap().contains("reduced reference size"))
+        );
         assert!(single.get("mask").is_none());
         assert!(
             single["proposal"]["raw_text"]
@@ -1622,6 +1639,9 @@ mod tests {
             assert!(disjoint("x", "width") || disjoint("y", "height"));
         }
         for invalid in [
+            json!({"target":left,"reference_id":2}),
+            json!({"target":left,"reference_id":3}),
+            json!({"target":left,"reference_id":4,"min_font_size":16}),
             json!({"target":left,"generate_mask":true}),
             json!({"target":left,"track_motion":true}),
             json!({"target":{"x":0,"y":0,"width":480,"height":270}}),

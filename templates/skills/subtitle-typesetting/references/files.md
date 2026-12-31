@@ -50,6 +50,19 @@ Use this option for static signs when the original must stay visible. Prefer it 
 6. Preview entry, midpoint, and exit. Check contrast, nearby artwork, and the connection between each label and its original.
    If no position works, check the source rectangles or select a free area manually with normal `create` mode.
 
+## Match a recurring sign
+
+1. Find a composed sign with the same role in another scene of the same ASS. Confirm the ID at the current revision.
+2. Use a static, single-line reference with centered alignment, position, wrap mode 2, and an explicit font size.
+   Use the fitter's tag order `\an5\pos(x,y)\q2\fsN`, optional integer `\fsp`, appearance tags, then optional `\fn` and `\b0` or `\b1`.
+   Skip compressed or animated references. For an explicit font, supply the approved base family in `font_candidates`. Use the same `fonts_dir`.
+   For an inherited font, use the same ASS style. Keep the reference free of motion and drawing tags.
+3. For one complementary sign, set `reference_id`. For a batch, set it on each item that has a reference.
+   Use separate references for left and right labels. Use matching faces, sizes, and spacing in a group.
+4. Supply the original region from the current shot. Never reuse a detection ID from another sample.
+5. Check the proposal and warnings. The fit can reduce the shared size. Complementary placement prefers the previous anchor when safe.
+   Masked batches use the current targets. Check contrast and outlines in the new scene. Preview both occurrences.
+
 ## Track a new moving sign
 
 - For one shot between 250 ms and 15 seconds, set `track_motion: true` with `video_path`. Omit `target` and `min_scale_x`.

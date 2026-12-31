@@ -221,6 +221,45 @@ pub(super) fn adaptive_targets(
     result
 }
 
+/// Keep the approved center when it remains near a valid area in the new shot.
+pub(super) fn prefer_anchor(
+    areas: &mut Vec<TargetRect>,
+    position: (u32, u32),
+    size: (u32, u32),
+    frames: &[&image::RgbaImage],
+) {
+    let (x, y) = position;
+    for area in areas.iter() {
+        let Some(left) = x.checked_sub(area.width / 2) else {
+            continue;
+        };
+        let Some(top) = y.checked_sub(area.height / 2) else {
+            continue;
+        };
+        if left.abs_diff(area.x) > area.width / 4
+            || top.abs_diff(area.y) > area.height / 2
+            || left == 0
+            || top == 0
+            || left.saturating_add(area.width) >= size.0
+            || top.saturating_add(area.height) >= size.1
+        {
+            continue;
+        }
+        let shifted = TargetRect {
+            x: left,
+            y: top,
+            ..area.clone()
+        };
+        if frames
+            .iter()
+            .all(|frame| detail(frame, size, &shifted).1 <= 50)
+        {
+            areas.insert(0, shifted);
+            break;
+        }
+    }
+}
+
 fn overlaps(a: &TargetRect, b: &TargetRect) -> bool {
     a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
