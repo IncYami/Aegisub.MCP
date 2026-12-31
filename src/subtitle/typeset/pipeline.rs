@@ -1,0 +1,302 @@
+//! One read-only plan for simultaneous static signs.
+use super::*;
+use crate::subtitle::{ass_lines, detection, mask_plan, render};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Serialize)]
+pub struct Placement {
+    pub region_id: Option<usize>,
+    pub mask: mask_plan::Proposal,
+    pub target: TargetRect,
+    pub bounds: PixelRect,
+    pub proposal: TypesettingProposal,
+}
+
+pub(super) struct Scene<'a> {
+    pub doc: &'a Document,
+    pub lines: &'a [ass_lines::AssLine],
+    pub size: (u32, u32),
+    pub interval: (u64, u64),
+    pub sample_ms: u64,
+    pub fonts: &'a render::LocalFonts,
+}
+
+fn pixels(t: &TargetRect) -> PixelRect {
+    PixelRect {
+        x: t.x,
+        y: t.y,
+        width: t.width,
+        height: t.height,
+    }
+}
+
+impl Scene<'_> {
+    pub fn analyze(
+        &self,
+        args: &TypesettingArgs,
+        items: &[BatchItem],
+    ) -> Result<TypesettingResult> {
+        let groups = batch::validate(args, items, self.size)?;
+        let video = args
+            .video_path
+            .as_deref()
+            .ok_or_else(|| error("Supply video_path for batch analysis"))?;
+        let (detection, frame) = if items.iter().any(|i| i.region_id.is_some()) {
+            let (d, f) = detection::detect(video, self.sample_ms, args.offset_ms, self.size, None)?;
+            (Some(d), f)
+        } else {
+            (
+                None,
+                detection::sample(video, self.sample_ms, args.offset_ms)?.1,
+            )
+        };
+        let mut members = Vec::new();
+        let mut sources = Vec::new();
+        for item in items {
+            let source = match (item.region_id, &item.mask_target) {
+                (Some(id), None) => {
+                    &detection
+                        .as_ref()
+                        .and_then(|d| d.candidates.get(id - 1))
+                        .ok_or_else(|| {
+                            error(format!(
+                                "Event {}: unknown region {id} at this sample",
+                                item.event_id
+                            ))
+                        })?
+                        .target
+                }
+                (None, Some(t)) => t,
+                _ => return Err(error("Supply one source rectangle or region per event")),
+            };
+            sources.push(source);
+            members.push(GroupTarget {
+                event_id: item.event_id,
+                target: item.target.as_ref().unwrap_or(source).clone(),
+            });
+        }
+        validate_members(
+            self.doc,
+            self.lines,
+            args,
+            &members,
+            self.size,
+            self.interval,
+        )?;
+        let mut masks = BTreeMap::new();
+        let mut cache = BTreeMap::new();
+        let mut reserved = Vec::new();
+        for ((member, item), source) in members.iter_mut().zip(items).zip(sources) {
+            let id = item.event_id;
+            let request = mask_plan::Request {
+                video,
+                offset: args.offset_ms,
+                size: self.size,
+                interval: self.interval,
+                anchor: self.sample_ms,
+                source,
+                motion: None,
+            };
+            let mask = request
+                .propose(&frame, &mut cache)?
+                .map_err(|reason| error(format!("Event {id}: no safe mask. {reason}")))?;
+            let rect = pixels(&mask.target);
+            if let Some((other, _)) = reserved
+                .iter()
+                .find(|(_, b)| collision::intersects(&rect, b, 0))
+            {
+                return Err(error(format!(
+                    "Masks for events {other} and {id} overlap. Check the source rectangles."
+                )));
+            }
+            if item.target.is_none() {
+                member.target = mask.target.clone();
+            }
+            reserved.push((id, rect));
+            masks.insert(id, mask);
+        }
+        drop(cache);
+        drop(frame);
+        let draw = |id, raw: &str, time| {
+            self.fonts.render(
+                None,
+                Some(&isolated(self.doc, self.lines, id, raw)),
+                time,
+                0,
+                self.size.0,
+                self.size.1,
+            )
+        };
+        let mut allowed = args.allow_overlap_ids.clone();
+        allowed.extend(items.iter().skip(1).map(|i| i.event_id));
+        let obstacles = collision::sample(
+            self.doc,
+            args.event_id,
+            self.interval,
+            &allowed,
+            &args.sign_styles,
+            false,
+            &draw,
+        )?;
+        for (id, rect) in &reserved {
+            let hits = collision::hits(rect, &obstacles, 0);
+            if !hits.is_empty() {
+                return Err(error(format!(
+                    "Mask for event {id} overlaps signs {hits:?}"
+                )));
+            }
+        }
+        let mut results = BTreeMap::new();
+        for indices in groups {
+            let group: Vec<_> = indices.iter().map(|&i| members[i].clone()).collect();
+            let blocked = |id, b: &PixelRect| {
+                !collision::hits(b, &obstacles, args.collision_padding).is_empty()
+                    || reserved
+                        .iter()
+                        .any(|(other, mask)| *other != id && collision::intersects(mask, b, 0))
+                    || results.values().any(|prior: &Placement| {
+                        collision::intersects(&prior.bounds, b, args.collision_padding)
+                    })
+            };
+            let Some((mut proposals, bounds)) = fit_group(
+                args,
+                self.doc,
+                self.size,
+                self.sample_ms,
+                &group,
+                blocked,
+                &draw,
+            )?
+            else {
+                let ids: Vec<_> = group.iter().map(|g| g.event_id).collect();
+                return Err(error(format!(
+                    "No safe fit for events {ids:?}. Check targets, spacing and font limits."
+                )));
+            };
+            for (index, bounds) in indices.into_iter().zip(bounds) {
+                let id = items[index].event_id;
+                results.insert(
+                    id,
+                    Placement {
+                        region_id: items[index].region_id,
+                        mask: masks
+                            .remove(&id)
+                            .ok_or_else(|| error("Missing batch mask"))?,
+                        target: members[index].target.clone(),
+                        bounds,
+                        proposal: proposals
+                            .remove(&id)
+                            .ok_or_else(|| error("Missing batch lettering"))?,
+                    },
+                );
+            }
+        }
+        let primary = &results[&args.event_id];
+        let warning = "Preview all masks below the lettering. Check nearby artwork and simultaneous dialogue.";
+        Ok(TypesettingResult {
+            revision: self.doc.revision.clone(),
+            event_id: args.event_id,
+            mode: args.mode,
+            target: Some(primary.target.clone()),
+            bounds: Some(primary.bounds.clone()),
+            sample_ms: self.sample_ms,
+            fits: true,
+            clipping_risk: false,
+            overlaps: vec![],
+            detection: None,
+            motion: None,
+            mask: None,
+            masks: Default::default(),
+            proposal: None,
+            group_proposals: Default::default(),
+            batch_results: results,
+            warnings: vec![warning.into()],
+        })
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::{fs, process::Command};
+
+    #[test]
+    fn batch_plans_static_signs_together_or_rejects_the_entire_scene() {
+        if !Command::new("ffmpeg")
+            .arg("-filters")
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(" ass "))
+        {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("scene.ass");
+        let video = dir.path().join("scene.mkv");
+        let filter = "color=white:size=320x180:rate=25:duration=1,drawbox=x=40:y=75:w=20:h=12:color=black:t=fill,drawbox=x=240:y=75:w=20:h=12:color=black:t=fill";
+        assert!(
+            Command::new("ffmpeg")
+                .args(["-v", "error", "-f", "lavfi", "-i", filter, "-c:v", "ffv1"])
+                .arg(&video)
+                .status()
+                .unwrap()
+                .success()
+        );
+        crate::subtitle::create_ass(
+            file.to_str().unwrap(),
+            &crate::subtitle::AssTemplateOptions {
+                title: "Batch".into(),
+                play_res_x: 320,
+                play_res_y: 180,
+                font_name: "Arial".into(),
+                font_size: Some(20),
+            },
+        )
+        .unwrap();
+        let mut script = fs::read_to_string(&file).unwrap();
+        let style = script
+            .lines()
+            .find(|s| s.starts_with("Style: Default,"))
+            .unwrap();
+        script = script.replace(
+            style,
+            &format!("{style}\n{}", style.replace("Default,", "SIGN,")),
+        );
+        for (style, text) in [
+            ("SIGN", "go"),
+            ("SIGN", "north"),
+            ("Default", r"{\an5\pos(60,80)}Voice"),
+        ] {
+            script.push_str(&format!(
+                "Dialogue: 1,0:00:00.00,0:00:00.96,{style},,0,0,0,,{text}\n"
+            ));
+        }
+        fs::write(&file, &script).unwrap();
+        let revision = Document::open(&file).unwrap().revision;
+        let run = |second_x, second_target, group: &str| {
+            analyze_typesetting(serde_json::from_value(json!({
+            "ass_path":file,"video_path":video,"event_id":1,"expected_revision":revision,
+            "mode":"create","generate_mask":true,"min_font_size":18,"max_font_size":18,
+            "batch":[
+                {"event_id":1,"mask_target":{"x":15,"y":60,"width":100,"height":42},"group":"labels"},
+                {"event_id":2,"mask_target":{"x":second_x,"y":60,"width":100,"height":42},
+                 "target":{"x":second_target,"y":60,"width":100,"height":42},"group":group}
+            ]
+        })).unwrap())
+        };
+        let out = run(200, 200, "labels").unwrap();
+        assert!(out.fits);
+        assert_eq!(out.batch_results.len(), 2);
+        for (id, text) in [(1, "GO"), (2, "NORTH")] {
+            let item = &out.batch_results[&id];
+            assert!(item.proposal.raw_text.ends_with(text));
+            assert_eq!(item.proposal.font_size, 18);
+            assert!(item.mask.raw_text.contains(r"\p1"));
+            assert_eq!(item.mask.sample_times_ms.len(), 3);
+            assert!(within(&item.bounds, &item.target));
+        }
+        assert!(run(15, 200, "labels").is_err());
+        assert!(run(200, 15, "title").is_err());
+        assert!(run(120, 200, "labels").is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), script);
+    }
+}

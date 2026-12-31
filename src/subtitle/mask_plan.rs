@@ -137,7 +137,8 @@ impl Request<'_> {
                     image.height(),
                 )?),
             };
-            let other = match if self.motion.is_some() {
+            // Keep the original border check for unmodified source rectangles.
+            let other = match if self.motion.is_some() || &target == self.source {
                 mask::measure(frame, &rect, self.size)
             } else {
                 mask::verify_fit(frame, &rect, self.size)

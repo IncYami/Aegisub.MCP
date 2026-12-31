@@ -424,6 +424,45 @@ Use distinct IDs from the same video, sample, and offset. Omit `target`, `mask_t
 Read `masks` by region ID. Check warnings for omitted regions. The batch shares video samples and does not assign translated text.
 Keep unrelated units, heights, and artwork visible.
 
+### Plan static signs in one call
+
+For simultaneous signs on a flat background, call `analyze_typesetting` once with `mode: "create"`, `video_path`, `generate_mask: true`, and `batch`.
+Use the current revision and the same sample, video offset, and fonts as the preview.
+Supply 1 to 16 distinct sign events with identical timing. Each event must contain one plain line of approved text.
+Set the top-level `event_id` to the first item. For each item, supply these fields.
+
+- Use `event_id` for the ASS event. Use one confirmed `region_id` or a source rectangle in `mask_target`.
+- To give the translation more space, set `target` in PlayRes units. Otherwise, the server centers the text inside the refined mask.
+- To share a font size, give up to eight labels the same `group` name. Omit the name for independent titles.
+
+The server fits groups in order of first appearance. It checks other signs, masks, and earlier placements.
+Keep rectangle and region fields inside each item. Omit `group_targets`, `region_ids`, and motion tracking.
+If any mask or placement fails, check the reported events. The server returns no partial plan.
+Read `batch_results` by ASS event ID. Check each `mask.target`, lettering `target`, and rendered `bounds`.
+Analysis leaves the file intact. After approval, apply `proposal.raw_text` with `update_ass_events`.
+Use `mask.raw_text` for separate drawings below the text. Refresh the revision after each edit.
+Preview the full scene with dialogue. For moving signs, analyze each sign separately.
+
+For example, fit two labels and an independent title in one call.
+
+```json
+{
+  "ass_path": "episode.ass",
+  "video_path": "episode.mkv",
+  "expected_revision": "<current revision>",
+  "event_id": 12,
+  "mode": "create",
+  "generate_mask": true,
+  "min_scale_x": 90,
+  "batch": [
+    {"event_id": 12, "region_id": 3, "group": "labels"},
+    {"event_id": 13, "region_id": 8, "group": "labels"},
+    {"event_id": 14, "mask_target": {"x": 100, "y": 700, "width": 400, "height": 60},
+     "target": {"x": 80, "y": 700, "width": 440, "height": 60}}
+  ]
+}
+```
+
 ### Fit a group of labels
 
 Use one group for labels with the same visual role. Fit titles and captions separately.

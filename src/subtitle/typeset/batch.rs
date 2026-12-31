@@ -1,0 +1,189 @@
+use super::*;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BatchItem {
+    pub event_id: usize,
+    pub region_id: Option<usize>,
+    pub mask_target: Option<TargetRect>,
+    pub target: Option<TargetRect>,
+    pub group: Option<String>,
+}
+
+pub(super) fn validate(
+    args: &TypesettingArgs,
+    items: &[BatchItem],
+    size: (u32, u32),
+) -> Result<Vec<Vec<usize>>> {
+    if !(1..=16).contains(&items.len()) {
+        return Err(error("A batch must contain 1 to 16 items"));
+    }
+    if !matches!(args.mode, TypesettingMode::Create)
+        || args.video_path.is_none()
+        || !args.generate_mask
+    {
+        return Err(error(
+            "Batch fitting requires create, video_path, and generate_mask",
+        ));
+    }
+    if args.target.is_some()
+        || args.mask_target.is_some()
+        || args.region_id.is_some()
+        || args.region_ids.is_some()
+        || !args.group_targets.is_empty()
+        || args.track_motion
+    {
+        return Err(error(
+            "Batch fitting cannot use global targets, regions, groups, or tracking",
+        ));
+    }
+    if items[0].event_id != args.event_id {
+        return Err(error("The primary event must be the first batch item"));
+    }
+
+    let mut event_ids = HashSet::new();
+    let mut region_ids = HashSet::new();
+    let mut groups = Vec::<Vec<usize>>::new();
+    let mut named_group_indices = HashMap::<&str, usize>::new();
+
+    for (index, item) in items.iter().enumerate() {
+        if item.event_id == 0 || !event_ids.insert(item.event_id) {
+            return Err(error("Batch event IDs must be distinct and positive"));
+        }
+        match (item.region_id, item.mask_target.as_ref()) {
+            (Some(region_id), None) if region_id > 0 => {
+                if !region_ids.insert(region_id) {
+                    return Err(error("Batch region IDs must be distinct"));
+                }
+            }
+            (None, Some(mask_target)) if valid_rect(mask_target, size) => {}
+            (Some(_), Some(_)) => {
+                return Err(error("Use one region_id or mask_target per batch item"));
+            }
+            (Some(_), None) => {
+                return Err(error("Batch region IDs must be positive"));
+            }
+            (None, Some(_)) => {
+                return Err(error("Every mask_target must fit inside PlayRes"));
+            }
+            (None, None) => {
+                return Err(error("Each batch item requires region_id or mask_target"));
+            }
+        }
+        if let Some(target) = item.target.as_ref()
+            && !valid_rect(target, size)
+        {
+            return Err(error("Every target must fit inside PlayRes"));
+        }
+        if let Some(name) = item.group.as_deref() {
+            if name.trim().is_empty() || name.len() > 64 {
+                return Err(error("Group names must be nonblank and at most 64 bytes"));
+            }
+            let group_index = match named_group_indices.get(name) {
+                Some(&group_index) => group_index,
+                None => {
+                    let group_index = groups.len();
+                    groups.push(Vec::new());
+                    named_group_indices.insert(name, group_index);
+                    group_index
+                }
+            };
+            groups[group_index].push(index);
+            if groups[group_index].len() > 8 {
+                return Err(error("A named batch group cannot exceed 8 items"));
+            }
+        } else {
+            groups.push(vec![index]);
+        }
+    }
+    Ok(groups)
+}
+
+fn valid_rect(rect: &TargetRect, size: (u32, u32)) -> bool {
+    rect.width > 0
+        && rect.height > 0
+        && rect.x.saturating_add(rect.width) <= size.0
+        && rect.y.saturating_add(rect.height) <= size.1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args() -> TypesettingArgs {
+        serde_json::from_value(serde_json::json!({
+            "ass_path": "x.ass",
+            "expected_revision": "r1",
+            "event_id": 10,
+            "video_path": "x.mkv",
+            "generate_mask": true,
+            "mode": "create"
+        }))
+        .unwrap()
+    }
+
+    fn item(value: serde_json::Value) -> BatchItem {
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn rect() -> serde_json::Value {
+        serde_json::json!({ "x": 1, "y": 2, "width": 10, "height": 8 })
+    }
+
+    #[test]
+    fn groups_named_items_by_first_appearance_and_keeps_unnamed_singletons() {
+        let items = vec![
+            item(serde_json::json!({"event_id":10,"region_id":1,"group":"a"})),
+            item(serde_json::json!({"event_id":11,"mask_target":rect()})),
+            item(serde_json::json!({"event_id":12,"region_id":2,"group":"b"})),
+            item(serde_json::json!({"event_id":13,"region_id":3,"group":"a"})),
+        ];
+        assert_eq!(
+            validate(&args(), &items, (100, 100)).unwrap(),
+            vec![vec![0, 3], vec![1], vec![2]]
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_fields_and_invalid_rectangles() {
+        assert!(
+            serde_json::from_value::<BatchItem>(serde_json::json!({
+                "event_id": 1, "region_id": 1, "extra": true
+            }))
+            .is_err()
+        );
+        let invalid = item(
+            serde_json::json!({"event_id":10,"mask_target":{"x":95,"y":0,"width":10,"height":1}}),
+        );
+        assert!(validate(&args(), &[invalid], (100, 100)).is_err());
+    }
+
+    #[test]
+    fn enforces_primary_unique_ids_group_size_and_group_name() {
+        let wrong_primary = item(serde_json::json!({"event_id":11,"region_id":1}));
+        assert!(validate(&args(), &[wrong_primary], (100, 100)).is_err());
+        let duplicate = vec![
+            item(serde_json::json!({"event_id":10,"region_id":1})),
+            item(serde_json::json!({"event_id":10,"region_id":2})),
+        ];
+        assert!(validate(&args(), &duplicate, (100, 100)).is_err());
+        let duplicate_region = vec![
+            item(serde_json::json!({"event_id":10,"region_id":1})),
+            item(serde_json::json!({"event_id":11,"region_id":1})),
+        ];
+        assert!(validate(&args(), &duplicate_region, (100, 100)).is_err());
+        let too_many = (0..9)
+            .map(|n| {
+                item(serde_json::json!({
+                    "event_id": 10 + n,
+                    "region_id": 1 + n,
+                    "group": "g"
+                }))
+            })
+            .collect::<Vec<_>>();
+        assert!(validate(&args(), &too_many, (100, 100)).is_err());
+        let blank = item(serde_json::json!({"event_id":10,"region_id":1,"group":"  "}));
+        assert!(validate(&args(), &[blank], (100, 100)).is_err());
+    }
+}
