@@ -441,6 +441,27 @@ Use distinct IDs from the same video, sample, and offset. Omit `target`, `mask_t
 Read `masks` by region ID. Check warnings for omitted regions. The batch shares video samples and does not assign translated text.
 Keep unrelated units, heights, and artwork visible.
 
+### Keep the original lettering visible
+
+For a static sign, use `mode: "create"`, `video_path`, and `complementary: true`.
+Use one confirmed `region_id` or supply the original rectangle in `target`.
+For example, add these fields to a request with the ASS path, revision, and event ID.
+
+```json
+{
+  "mode": "create",
+  "video_path": "episode.mkv",
+  "complementary": true,
+  "target": {"x": 240, "y": 320, "width": 450, "height": 96}
+}
+```
+
+For a batch, use `region_id` or `mask_target` for each source. Omit the item `target`.
+Do not combine complementary placement with masks or motion tracking.
+Compare `source_target` with the proposed `target` and rendered `bounds`. Check each entry in `batch_results` for a batch.
+The server proposes text only. Preview the composite before applying it.
+See the [placement workflow](templates/skills/subtitle-typesetting/references/files.md#place-text-near-the-original).
+
 ### Plan static signs in one call
 
 For simultaneous signs on a flat background, call `analyze_typesetting` once with `mode: "create"`, `video_path`, `generate_mask: true`, and `batch`.

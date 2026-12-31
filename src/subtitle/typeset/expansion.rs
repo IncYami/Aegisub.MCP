@@ -103,6 +103,132 @@ pub(super) fn expand(
     }
     areas
 }
+/// Rank nearby rectangles by detail and distance from the original lettering.
+pub(super) fn complementary_targets(
+    frame: &image::RgbaImage,
+    size: (u32, u32),
+    source: &TargetRect,
+) -> Vec<TargetRect> {
+    let (w, h) = size;
+    if w < 32 || h < 24 || frame.width() == 0 || frame.height() == 0 {
+        return vec![];
+    }
+    let gap = (h / 100).max(3).min(w / 8);
+    let height = (source.height / 2).clamp((h / 30).max(14), (h / 18).max(18));
+    let width = (source.width + source.height.min(w / 10) * 2).clamp(w / 5, w - gap * 2);
+    let cx = source.x + source.width / 2;
+    let cy = source.y + source.height / 2;
+    let mut ranked = Vec::new();
+    let mut consider = |x: u32, y: u32, width: u32, cost: u32| {
+        if width < 24 || y < gap || y + height + gap > h {
+            return;
+        }
+        let area = TargetRect {
+            x,
+            y,
+            width,
+            height,
+        };
+        if let Some(detail) = detail_score(frame, size, &area) {
+            ranked.push((cost + detail, area));
+        }
+    };
+    for (y, cost) in [
+        (source.y + source.height + gap, 0),
+        (source.y.saturating_sub(height + gap), 12),
+    ] {
+        // A narrower, offset box can avoid artwork just below one end of a label.
+        for (span, penalty) in [(width, 0), (width * 2 / 3, 4), (width / 3, 7)] {
+            let x = cx.saturating_sub(span / 2).clamp(gap, w - gap - span);
+            consider(x, y, span, cost + penalty);
+            if penalty > 0 {
+                let shift = (width / 5).min(source.width / 3);
+                for shifted in [
+                    x.saturating_sub(shift).max(gap),
+                    (x + shift).min(w - gap - span),
+                ] {
+                    if shifted != x {
+                        consider(shifted, y, span, cost + penalty + 3);
+                    }
+                }
+            }
+        }
+    }
+    let y = cy.saturating_sub(height / 2).clamp(gap, h - gap - height);
+    let right = source.x + source.width + gap;
+    consider(right, y, width.min(w.saturating_sub(right + gap)), 16);
+    let left = source.x.saturating_sub(gap);
+    let span = width.min(left.saturating_sub(gap));
+    consider(left - span, y, span, 16);
+    ranked.sort_by_key(|(cost, _)| *cost);
+    ranked.into_iter().map(|(_, area)| area).collect()
+}
+
+// Sample a bounded grid in video coordinates. Reject busy areas before font fitting.
+fn detail_score(frame: &image::RgbaImage, size: (u32, u32), area: &TargetRect) -> Option<u32> {
+    let mut sum = 0i64;
+    let mut squares = 0i64;
+    let mut edges = 0i64;
+    let mut row = [0i64; 32];
+    for j in 0..12 {
+        let y = (area.y * 24 + (2 * j + 1) * area.height) as u64 * frame.height() as u64
+            / (24 * size.1 as u64);
+        let mut prev = 0;
+        for (i, above) in row.iter_mut().enumerate() {
+            let x = (area.x * 64 + (2 * i as u32 + 1) * area.width) as u64 * frame.width() as u64
+                / (64 * size.0 as u64);
+            let [r, g, b, _] = frame.get_pixel(x as u32, y as u32).0;
+            let luma = (3 * i64::from(r) + 6 * i64::from(g) + i64::from(b)) / 10;
+            sum += luma;
+            squares += luma * luma;
+            if i > 0 {
+                edges += (luma - prev).abs();
+            }
+            if j > 0 {
+                edges += (luma - *above).abs();
+            }
+            prev = luma;
+            *above = luma;
+        }
+    }
+    let n = 32 * 12;
+    let variance = (squares * n - sum * sum) / (n * n);
+    let edge = edges / (2 * n - 32 - 12);
+    (variance <= 45 * 45 && edge <= 25).then_some((variance.isqrt() / 2 + edge) as u32)
+}
+
+/// Choose one ink color that stays visible at all sampled times.
+pub(super) fn contrast_ink<'a>(
+    frames: impl Iterator<Item = &'a image::RgbaImage>,
+    size: (u32, u32),
+    area: &TargetRect,
+) -> Option<&'static str> {
+    let mut dark = true;
+    let mut light = true;
+    for frame in frames {
+        let mut luma = 0;
+        for i in 0..9 {
+            for j in 0..3 {
+                let x = (area.x * 18 + area.width * (2 * i + 1)) as u64 * frame.width() as u64
+                    / (18 * size.0 as u64);
+                let y = (area.y * 6 + area.height * (2 * j + 1)) as u64 * frame.height() as u64
+                    / (6 * size.1 as u64);
+                let [r, g, b, _] = frame.get_pixel(x as u32, y as u32).0;
+                luma += 3 * u32::from(r) + 6 * u32::from(g) + u32::from(b);
+            }
+        }
+        dark &= luma >= 270 * 116;
+        light &= luma <= 270 * 132;
+    }
+    if dark {
+        Some("#181512")
+    } else if light {
+        Some("#FAF8F4")
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +240,55 @@ mod tests {
             y,
             width,
             height,
+        }
+    }
+
+    #[test]
+    fn nearby_boxes_follow_the_source_and_avoid_busy_artwork() {
+        let mut frame = RgbaImage::from_pixel(640, 360, Rgba([240, 240, 240, 255]));
+        let source = rect(38, 70, 60, 30);
+        let boxes = complementary_targets(&frame, (320, 180), &source);
+        assert_eq!(boxes[0].x + boxes[0].width / 2, 68);
+        assert!(boxes[0].y >= 100);
+        for y in 200..250 {
+            for x in 0..640 {
+                let v = if y / 5 % 2 == 0 { 0 } else { 255 };
+                frame.put_pixel(x, y, Rgba([v, v, v, 255]));
+            }
+        }
+        let boxes = complementary_targets(&frame, (320, 180), &source);
+        assert!(boxes[0].y + boxes[0].height <= source.y);
+        assert!(complementary_targets(&frame, (320, 180), &rect(0, 0, 320, 180)).is_empty());
+    }
+
+    #[test]
+    fn short_labels_fit_beside_artwork_below_the_source() {
+        let mut frame = RgbaImage::from_pixel(640, 360, Rgba([230, 230, 230, 255]));
+        for y in 130..180 {
+            for x in 152..300 {
+                let v = if y / 4 % 2 == 0 { 0 } else { 255 };
+                frame.put_pixel(x, y, Rgba([v, v, v, 255]));
+            }
+        }
+        let first = &complementary_targets(&frame, (640, 360), &rect(60, 50, 190, 80))[0];
+        assert!(first.y >= 130 && first.x + first.width <= 155);
+    }
+
+    #[test]
+    fn nearby_boxes_stay_inside_playres_at_the_corners() {
+        let frame = RgbaImage::from_pixel(120, 90, Rgba([5, 5, 5, 255]));
+        for source in [rect(0, 0, 80, 40), rect(240, 140, 80, 40)] {
+            let boxes = complementary_targets(&frame, (320, 180), &source);
+            assert!(!boxes.is_empty());
+            for b in boxes {
+                assert!(b.x + b.width <= 320 && b.y + b.height <= 180);
+                assert!(
+                    b.x + b.width <= source.x
+                        || b.y + b.height <= source.y
+                        || b.y >= source.y + source.height
+                        || b.x >= source.x + source.width
+                );
+            }
         }
     }
 

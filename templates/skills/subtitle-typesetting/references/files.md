@@ -33,6 +33,20 @@ When you translate a master sign, retain its composition. Check the width again 
 5. Only for an explicit resize, use `adapt` on a simple positioned sign. Preserve existing designs during translation.
 6. For an authorized change, pass only the proposed `id` and `raw_text` to `update_ass_events`. Verify the saved composite.
 
+## Place text near the original
+
+Use this option for static signs when the original must stay visible. Prefer it when a mask would hide artwork or texture.
+
+1. Confirm the original lettering in the video. Start with plain text in a timed sign event.
+2. Set `mode: "create"`, `video_path`, and `complementary: true`. Omit `generate_mask` and `track_motion`.
+3. For one sign, supply a confirmed `region_id` or the original rectangle in `target`. Use PlayRes units.
+4. For simultaneous signs, use `batch`. Give each item an `event_id` and either `region_id` or `mask_target`.
+   Here, `mask_target` identifies the original lettering. The server does not draw a mask.
+   Omit item `target`. Put the primary event first. Use the same `group` for labels that need one size.
+5. Check the proposed `target` and rendered `bounds` against the original. For a batch, read `batch_results` by event ID.
+6. Preview entry, midpoint, and exit. Check contrast, nearby artwork, and the connection between each label and its original.
+   If no position works, check the source rectangles or select a free area manually with normal `create` mode.
+
 ## Track a new moving sign
 
 - For one shot between 250 ms and 15 seconds, set `track_motion: true` with `video_path`. Omit `target` and `min_scale_x`.

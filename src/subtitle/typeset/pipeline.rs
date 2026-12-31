@@ -6,7 +6,10 @@ use std::collections::BTreeMap;
 #[derive(Debug, Serialize)]
 pub struct Placement {
     pub region_id: Option<usize>,
-    pub mask: mask_plan::Proposal,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mask: Option<mask_plan::Proposal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_target: Option<TargetRect>,
     pub target: TargetRect,
     pub bounds: PixelRect,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -109,85 +112,102 @@ impl Scene<'_> {
         let mut masks = BTreeMap::new();
         let mut cache = BTreeMap::new();
         let mut reserved = Vec::new();
-        for ((member, item), source) in members.iter_mut().zip(items).zip(sources) {
-            let id = item.event_id;
-            let request = mask_plan::Request {
-                video,
-                offset: args.offset_ms,
-                size: self.size,
-                interval: self.interval,
-                anchor: self.sample_ms,
-                source,
-                motion: None,
-            };
-            let mask = request
-                .propose(&frame, &mut cache)?
-                .map_err(|reason| error(format!("Event {id}: no safe mask. {reason}")))?;
-            let rect = pixels(&mask.target);
-            if let Some((other, _)) = reserved
-                .iter()
-                .find(|(_, b)| collision::intersects(&rect, b, 0))
-            {
-                return Err(error(format!(
-                    "Masks for events {other} and {id} overlap. Check the source rectangles."
-                )));
-            }
-            if item.target.is_none() {
-                member.target = mask.target.clone();
-            }
-            reserved.push((id, rect));
-            masks.insert(id, mask);
-        }
         let mut appearances = BTreeMap::new();
         let mut warnings = Vec::new();
-        let sources: Vec<_> = items
-            .iter()
-            .map(|i| masks[&i.event_id].target.clone())
-            .collect();
-        if items.iter().any(|i| i.target.is_none()) {
-            // Use only space that stays clear at all three mask samples.
-            let mut areas =
-                expansion::expand(&frame, self.size, &sources, &groups, args.collision_padding);
-            for image in cache.values() {
-                for (area, other) in areas.iter_mut().zip(expansion::expand(
-                    image,
-                    self.size,
-                    &sources,
-                    &groups,
-                    args.collision_padding,
-                )) {
-                    let right = (area.x + area.width).min(other.x + other.width);
-                    let bottom = (area.y + area.height).min(other.y + other.height);
-                    area.x = area.x.max(other.x);
-                    area.y = area.y.max(other.y);
-                    area.width = right.saturating_sub(area.x);
-                    area.height = bottom.saturating_sub(area.y);
+        let mut sources: Vec<TargetRect> = sources.into_iter().cloned().collect();
+        if args.complementary {
+            let (start, end) = self.interval;
+            let inset = 50.min((end - start) / 12);
+            for time in [start + inset, end - 1 - inset] {
+                if time != self.sample_ms
+                    && let std::collections::btree_map::Entry::Vacant(slot) = cache.entry(time)
+                {
+                    slot.insert(detection::sample(video, time, args.offset_ms)?.1);
                 }
             }
-            for ((item, member), area) in items.iter().zip(&mut members).zip(areas) {
-                if item.target.is_none() && area.width > 0 && area.height > 0 {
-                    member.target = area;
+            reserved.extend(
+                items
+                    .iter()
+                    .zip(&sources)
+                    .map(|(item, s)| (item.event_id, pixels(s))),
+            );
+        } else {
+            for ((member, item), source) in members.iter_mut().zip(items).zip(&sources) {
+                let id = item.event_id;
+                let request = mask_plan::Request {
+                    video,
+                    offset: args.offset_ms,
+                    size: self.size,
+                    interval: self.interval,
+                    anchor: self.sample_ms,
+                    source,
+                    motion: None,
+                };
+                let mask = request
+                    .propose(&frame, &mut cache)?
+                    .map_err(|reason| error(format!("Event {id}: no safe mask. {reason}")))?;
+                let rect = pixels(&mask.target);
+                if let Some((other, _)) = reserved
+                    .iter()
+                    .find(|(_, b)| collision::intersects(&rect, b, 0))
+                {
+                    return Err(error(format!(
+                        "Masks for events {other} and {id} overlap. Check the source rectangles."
+                    )));
+                }
+                if item.target.is_none() {
+                    member.target = mask.target.clone();
+                }
+                reserved.push((id, rect));
+                masks.insert(id, mask);
+            }
+            for (source, item) in sources.iter_mut().zip(items) {
+                *source = masks[&item.event_id].target.clone();
+            }
+            if items.iter().any(|i| i.target.is_none()) {
+                // Use only space that stays clear at all three mask samples.
+                let mut areas =
+                    expansion::expand(&frame, self.size, &sources, &groups, args.collision_padding);
+                for image in cache.values() {
+                    for (area, other) in areas.iter_mut().zip(expansion::expand(
+                        image,
+                        self.size,
+                        &sources,
+                        &groups,
+                        args.collision_padding,
+                    )) {
+                        let right = (area.x + area.width).min(other.x + other.width);
+                        let bottom = (area.y + area.height).min(other.y + other.height);
+                        area.x = area.x.max(other.x);
+                        area.y = area.y.max(other.y);
+                        area.width = right.saturating_sub(area.x);
+                        area.height = bottom.saturating_sub(area.y);
+                    }
+                }
+                for ((item, member), area) in items.iter().zip(&mut members).zip(areas) {
+                    if item.target.is_none() && area.width > 0 && area.height > 0 {
+                        member.target = area;
+                    }
                 }
             }
-        }
-        for item in items.iter().filter(|i| i.match_typography.unwrap_or(true)) {
-            let id = item.event_id;
-            let m = &masks[&id];
-            if let Some(style) =
-                typography::estimate(&frame, self.size, &m.target, &m.background_rgb)
-            {
-                appearances.insert(id, style);
-            } else {
-                warnings.push(format!(
-                    "Event {id}: insufficient ink contrast. Check the original style."
-                ));
+            for item in items.iter().filter(|i| i.match_typography.unwrap_or(true)) {
+                let id = item.event_id;
+                let m = &masks[&id];
+                if let Some(style) =
+                    typography::estimate(&frame, self.size, &m.target, &m.background_rgb)
+                {
+                    appearances.insert(id, style);
+                } else {
+                    warnings.push(format!(
+                        "Event {id}: insufficient ink contrast. Check the original style."
+                    ));
+                }
+            }
+            for group in &groups {
+                let ids: Vec<_> = group.iter().map(|&i| items[i].event_id).collect();
+                typography::harmonize(&mut appearances, &ids);
             }
         }
-        for group in &groups {
-            let ids: Vec<_> = group.iter().map(|&i| items[i].event_id).collect();
-            typography::harmonize(&mut appearances, &ids);
-        }
-        drop(cache);
         let draw = |id, raw: &str, time| self.draw_sign(id, raw, time, None);
         let mut allowed = args.allow_overlap_ids.clone();
         allowed.extend(items.iter().skip(1).map(|i| i.event_id));
@@ -200,26 +220,70 @@ impl Scene<'_> {
             false,
             &draw,
         )?;
-        for (id, rect) in &reserved {
-            let hits = collision::hits(rect, &obstacles, 0);
-            if !hits.is_empty() {
-                return Err(error(format!(
-                    "Mask for event {id} overlaps signs {hits:?}"
-                )));
+        if args.complementary {
+            let mut occupied: Vec<PixelRect> = reserved.iter().map(|(_, b)| b.clone()).collect();
+            for ((item, member), source) in items.iter().zip(&mut members).zip(&sources) {
+                let mut candidates = expansion::complementary_targets(&frame, self.size, source);
+                for sample in cache.values() {
+                    let clear = expansion::complementary_targets(sample, self.size, source);
+                    candidates.retain(|area| clear.contains(area));
+                }
+                let mut selected = None;
+                for area in candidates {
+                    let b = pixels(&area);
+                    if occupied
+                        .iter()
+                        .any(|r| collision::intersects(r, &b, args.collision_padding))
+                        || !collision::hits(&b, &obstacles, args.collision_padding).is_empty()
+                    {
+                        continue;
+                    }
+                    let Some(ink) = expansion::contrast_ink(
+                        std::iter::once(&frame).chain(cache.values()),
+                        self.size,
+                        &area,
+                    ) else {
+                        continue;
+                    };
+                    if item.match_typography.unwrap_or(true) {
+                        appearances.insert(
+                            item.event_id,
+                            typography::Appearance {
+                                color_rgb: ink.into(),
+                                bold: false,
+                                blur: 0.4,
+                            },
+                        );
+                    }
+                    occupied.push(b);
+                    selected = Some(area);
+                    break;
+                }
+                member.target = selected.ok_or_else(|| {
+                    error(format!(
+                        "Event {}: no clear area near the original lettering",
+                        item.event_id
+                    ))
+                })?;
+            }
+        } else {
+            for (id, rect) in &reserved {
+                let hits = collision::hits(rect, &obstacles, 0);
+                if !hits.is_empty() {
+                    return Err(error(format!(
+                        "Mask for event {id} overlaps signs {hits:?}"
+                    )));
+                }
             }
         }
+        drop(cache);
         let mut results = BTreeMap::new();
         for indices in groups {
             let group: Vec<_> = indices.iter().map(|&i| members[i].clone()).collect();
             let variant = if let Some(candidates) = &args.font_candidates {
                 let visual_members = indices
                     .iter()
-                    .map(|&index| {
-                        (
-                            items[index].event_id,
-                            masks[&items[index].event_id].target.clone(),
-                        )
-                    })
+                    .map(|&index| (items[index].event_id, sources[index].clone()))
                     .collect::<Vec<_>>();
                 Some(family::choose_variant(
                     self,
@@ -233,9 +297,9 @@ impl Scene<'_> {
             };
             let blocked = |id, b: &PixelRect| {
                 !collision::hits(b, &obstacles, args.collision_padding).is_empty()
-                    || reserved
-                        .iter()
-                        .any(|(other, mask)| *other != id && collision::intersects(mask, b, 0))
+                    || reserved.iter().any(|(other, mask)| {
+                        (args.complementary || *other != id) && collision::intersects(mask, b, 0)
+                    })
                     || results.values().any(|prior: &Placement| {
                         collision::intersects(&prior.bounds, b, args.collision_padding)
                     })
@@ -264,9 +328,8 @@ impl Scene<'_> {
                     Placement {
                         region_id: items[index].region_id,
                         appearance: appearances.remove(&id),
-                        mask: masks
-                            .remove(&id)
-                            .ok_or_else(|| error("Missing batch mask"))?,
+                        mask: masks.remove(&id),
+                        source_target: args.complementary.then(|| sources[index].clone()),
                         target: members[index].target.clone(),
                         bounds,
                         proposal: proposals
@@ -279,13 +342,18 @@ impl Scene<'_> {
             }
         }
         let primary = &results[&args.event_id];
-        let warning = "Preview all masks below the lettering. Check nearby artwork.";
+        let warning = if args.complementary {
+            "Preview the lettering beside the original. Check contrast and nearby artwork."
+        } else {
+            "Preview all masks below the lettering. Check nearby artwork."
+        };
         warnings.push(warning.into());
         Ok(TypesettingResult {
             revision: self.doc.revision.clone(),
             event_id: args.event_id,
             mode: args.mode,
             target: Some(primary.target.clone()),
+            source_target: primary.source_target.clone(),
             bounds: Some(primary.bounds.clone()),
             sample_ms: self.sample_ms,
             fits: true,
@@ -418,7 +486,7 @@ mod tests {
         assert!(out.fits);
         assert_eq!(out.batch_results.len(), 2);
         let first = &out.batch_results[&1];
-        assert!(first.target.width > first.mask.target.width);
+        assert!(first.target.width > first.mask.as_ref().unwrap().target.width);
         let second = &out.batch_results[&2];
         assert_eq!((second.target.x, second.target.width), (200, 100));
         assert!(second.appearance.is_none());
@@ -427,8 +495,8 @@ mod tests {
             let item = &out.batch_results[&id];
             assert!(item.proposal.raw_text.ends_with(text));
             assert_eq!(item.proposal.font_size, 18);
-            assert!(item.mask.raw_text.contains(r"\p1"));
-            assert_eq!(item.mask.sample_times_ms.len(), 3);
+            assert!(item.mask.as_ref().unwrap().raw_text.contains(r"\p1"));
+            assert_eq!(item.mask.as_ref().unwrap().sample_times_ms.len(), 3);
             assert!(within(&item.bounds, &item.target));
         }
         assert!(run(15, 200, "labels").is_err());

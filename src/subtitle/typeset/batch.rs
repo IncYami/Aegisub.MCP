@@ -6,8 +6,9 @@ use std::collections::{HashMap, HashSet};
 pub struct BatchItem {
     pub event_id: usize,
     pub region_id: Option<usize>,
+    /// Original lettering bounds for a mask or complementary placement.
     pub mask_target: Option<TargetRect>,
-    /// Omit to expand into available space. An explicit rectangle takes priority.
+    /// Omit for complementary placement. With masks, omit to expand automatically.
     pub target: Option<TargetRect>,
     /// Set false to keep the ASS style's color, weight and blur.
     pub match_typography: Option<bool>,
@@ -24,10 +25,10 @@ pub(super) fn validate(
     }
     if !matches!(args.mode, TypesettingMode::Create)
         || args.video_path.is_none()
-        || !args.generate_mask
+        || args.generate_mask == args.complementary
     {
         return Err(error(
-            "Batch fitting requires create, video_path, and generate_mask",
+            "Batch fitting requires create, video_path, and either masks or complementary placement",
         ));
     }
     if args.target.is_some()
@@ -73,6 +74,9 @@ pub(super) fn validate(
             (None, None) => {
                 return Err(error("Each batch item requires region_id or mask_target"));
             }
+        }
+        if args.complementary && item.target.is_some() {
+            return Err(error("Omit item target for complementary placement"));
         }
         if let Some(target) = item.target.as_ref()
             && !valid_rect(target, size)

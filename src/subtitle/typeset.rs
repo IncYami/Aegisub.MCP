@@ -55,7 +55,7 @@ pub struct TypesettingArgs {
     /// Create one coordinated typography proposal for these events. The first event must match event_id.
     #[serde(default)]
     pub group_targets: Vec<GroupTarget>,
-    /// Plan 1 to 16 static signs together in create mode. Set video_path and generate_mask.
+    /// Plan 1 to 16 static signs together in create mode. Set video_path and either generate_mask or complementary.
     pub batch: Option<Vec<BatchItem>>,
     /// Use a known rectangle in PlayRes units or supply video_path for detection.
     pub target: Option<TargetRect>,
@@ -66,6 +66,9 @@ pub struct TypesettingArgs {
     /// Propose a separate opaque vector rectangle on a uniform video background.
     #[serde(default)]
     pub generate_mask: bool,
+    /// Place translated lettering near the source sign without a mask.
+    #[serde(default)]
+    pub complementary: bool,
     /// Optional source lettering bounds in PlayRes units. Defaults to the selected region.
     pub mask_target: Option<TargetRect>,
     /// Optional 1-based candidate ID from the same video and sample.
@@ -107,6 +110,8 @@ pub struct TypesettingResult {
     pub event_id: usize,
     pub mode: TypesettingMode,
     pub target: Option<TargetRect>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_target: Option<TargetRect>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detection: Option<super::detection::Detection>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -379,7 +384,9 @@ fn fit_group(
             let appearance = appearances
                 .get(&id)
                 .map(|appearance| {
-                    if font_variant.is_some() {
+                    if args.complementary {
+                        format!("\\bord0\\shad0{}", appearance.tags_without_weight())
+                    } else if font_variant.is_some() {
                         appearance.tags_without_weight()
                     } else {
                         appearance.tags()
@@ -430,7 +437,7 @@ fn fit_group(
     })
 }
 
-pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
+pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResult> {
     let path = Path::new(&args.ass_path);
     if !path
         .extension()
@@ -478,6 +485,37 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     if !(start..end).contains(&sample_ms) {
         return Err(error("Choose sample_ms inside the event"));
     }
+    let single_complement = args.complementary && args.batch.is_none();
+    if args.complementary {
+        if !matches!(args.mode, TypesettingMode::Create)
+            || args.video_path.is_none()
+            || args.generate_mask
+            || args.track_motion
+            || !args.group_targets.is_empty()
+            || args.region_ids.is_some()
+            || args.mask_target.is_some()
+        {
+            return Err(error(
+                "Complementary placement requires create, video_path, no mask, and one source per item",
+            ));
+        }
+        if args.batch.is_none() {
+            if args.target.is_some() == args.region_id.is_some() {
+                return Err(error(
+                    "Complementary placement requires target or region_id",
+                ));
+            }
+            let item = BatchItem {
+                event_id: args.event_id,
+                region_id: args.region_id.take(),
+                mask_target: args.target.take(),
+                target: None,
+                match_typography: Some(true),
+                group: None,
+            };
+            args.batch = Some(vec![item]);
+        }
+    }
     let plan = pipeline::Scene {
         doc: &doc,
         lines: &lines,
@@ -487,7 +525,13 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         fonts: &fonts,
     };
     if let Some(items) = &args.batch {
-        let result = plan.analyze(&args, items)?;
+        let mut result = plan.analyze(&args, items)?;
+        if single_complement {
+            result.proposal = result
+                .batch_results
+                .remove(&args.event_id)
+                .map(|item| item.proposal);
+        }
         if Document::open(path)?.revision != doc.revision {
             return Err(error("Revision changed during batch analysis"));
         }
@@ -625,6 +669,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             event_id: event.id,
             mode: args.mode,
             target: None,
+            source_target: None,
             motion: None,
             mask: None,
             detection,
@@ -946,6 +991,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         event_id: event.id,
         mode: args.mode,
         target: Some(t.clone()),
+        source_target: None,
         fits: !fit_failed && overlaps.is_empty() && bounds.as_ref().is_some_and(fits),
         motion,
         mask,
@@ -1020,6 +1066,7 @@ mod tests {
             video_path: None,
             track_motion: false,
             generate_mask: false,
+            complementary: false,
             mask_target: None,
             region_id: None,
             region_ids: None,

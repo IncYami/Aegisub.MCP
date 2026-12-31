@@ -588,7 +588,7 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Measure an ASS sign. To plan 1 to 16 static signs together, use create with batch, video_path and generate_mask. Map each timed ASS event to region_id or mask_target. Omit item target for automatic expansion on clear backgrounds. Use group for a shared size. Check appearance or set match_typography false to skip color, bold and blur estimates. Put event_id first. Read batch_results by event ID. In create mode, use group_targets for 2 to 8 labels with one font size. Put event_id first. Check group_proposals by ASS event ID. Optionally pass 1 to 8 approved font_candidates in create mode with video_path to choose a visually similar local or installed font variant. One variant is selected per group. Results report the approved base family in font_family and the verified face in font_variant. Use the same fonts_dir as render_frames. Check collisions only between signs. Use sign_styles for additional sign styles and collision_padding for spacing. Keep dialogue in previews. Exclude only intentional layers with allow_overlap_ids. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Check detection.rows for candidate IDs in spatial order. Select one region_id for fitting or pass region_ids with inspect and generate_mask for static masks. Create and adapt fit uppercase visible lettering. Set generate_mask with video_path to check a flat background and propose a separate ASS drawing. Verify refined static mask bounds near rules and adjacent text. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
+        description = "Measure an ASS sign. To keep original lettering visible, use create with video_path and complementary=true. Identify the original with region_id or target. For 1 to 16 simultaneous static signs, use batch with video_path and either complementary or generate_mask. Map each event to region_id or mask_target. Omit item target for complementary placement or automatic expansion around masks. Use group for a shared size. Check appearance or set match_typography false to skip color, bold and blur estimates. Put event_id first. Read batch_results by event ID. In create mode, use group_targets for 2 to 8 labels with one font size. Put event_id first. Check group_proposals by ASS event ID. Optionally pass 1 to 8 approved font_candidates in create mode with video_path to choose a visually similar local or installed font variant. One variant is selected per group. Results report the approved base family in font_family and the verified face in font_variant. Use the same fonts_dir as render_frames. Check collisions only between signs. Use sign_styles for additional sign styles and collision_padding for spacing. Keep dialogue in previews. Exclude only intentional layers with allow_overlap_ids. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Check detection.rows for candidate IDs in spatial order. Select one region_id for fitting or pass region_ids with inspect and generate_mask for static masks. Create and adapt fit uppercase visible lettering. Set generate_mask with video_path to check a flat background and propose a separate ASS drawing. Verify refined static mask bounds near rules and adjacent text. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
     )]
     fn analyze_typesetting(
         &self,
@@ -1497,6 +1497,129 @@ mod tests {
         let allowed = server.update_ass_events(Parameters(serde_json::from_value(args).unwrap()));
         assert_ne!(allowed.is_error, Some(true));
         assert!(fs::read_to_string(path).unwrap().contains("0:00:01.20"));
+    }
+
+    #[test]
+    fn complementary_placement_preserves_source_and_returns_only_lettering() {
+        use serde_json::json;
+        use std::process::Command;
+
+        if !Command::new("ffmpeg")
+            .arg("-filters")
+            .output()
+            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains(" ass "))
+        {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let video = dir.path().join("card.mkv");
+        let file = dir.path().join("labels.ass");
+        let filter = "color=white:size=480x270:rate=25:duration=1,drawbox=x=80:y=90:w=60:h=24:color=black:t=fill,drawbox=x=340:y=90:w=60:h=24:color=black:t=fill";
+        assert!(
+            Command::new("ffmpeg")
+                .args(["-v", "error", "-f", "lavfi", "-i", filter, "-c:v", "ffv1"])
+                .arg(&video)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let path = file.to_str().unwrap();
+        subtitle::create_ass(
+            path,
+            &subtitle::AssTemplateOptions {
+                title: "Labels".into(),
+                play_res_x: 480,
+                play_res_y: 270,
+                font_name: "Arial".into(),
+                font_size: Some(20),
+            },
+        )
+        .unwrap();
+        let mut script = fs::read_to_string(path).unwrap();
+        let style = script
+            .lines()
+            .find(|s| s.starts_with("Style: Default,"))
+            .unwrap();
+        script = script.replace(
+            style,
+            &format!("{style}\n{}", style.replace("Default,", "SIGN,")),
+        );
+        for (style, text) in [
+            ("SIGN", "day"),
+            ("SIGN", "night"),
+            ("Default", r"{\an5\pos(110,148)}Speech"),
+        ] {
+            script.push_str(&format!(
+                "Dialogue: 0,0:00:00.00,0:00:00.96,{style},,0,0,0,,{text}\n"
+            ));
+        }
+        fs::write(path, &script).unwrap();
+        let revision =
+            serde_json::to_value(subtitle::inspect_ass(path).unwrap()).unwrap()["revision"].clone();
+        let server = SubtitleServer::default();
+        let run = |mut options: serde_json::Value| {
+            options.as_object_mut().unwrap().extend(
+                json!({
+                    "ass_path":path,"expected_revision":revision,"event_id":1,"mode":"create",
+                    "video_path":video,"complementary":true
+                })
+                .as_object()
+                .unwrap()
+                .clone(),
+            );
+            server
+                .analyze_typesetting(Parameters(serde_json::from_value(options).unwrap()))
+                .structured_content
+                .unwrap()
+        };
+        let left = json!({"x":50,"y":80,"width":120,"height":44});
+        let right = json!({"x":310,"y":80,"width":120,"height":44});
+        let single = run(json!({"target":left}));
+        assert_eq!(single["fits"], true, "{single}");
+        assert_eq!(single["source_target"], left);
+        assert!(single.get("mask").is_none());
+        assert!(
+            single["proposal"]["raw_text"]
+                .as_str()
+                .unwrap()
+                .ends_with("DAY")
+        );
+        let plan = run(json!({"batch":[
+            {"event_id":1,"mask_target":left,"group":"time"},
+            {"event_id":2,"mask_target":right,"group":"time"}
+        ]}));
+        assert_eq!(plan["fits"], true, "{plan}");
+        let labels = &plan["batch_results"];
+        assert_eq!(
+            labels["1"]["proposal"]["font_size"],
+            labels["2"]["proposal"]["font_size"]
+        );
+        for (id, source) in [("1", left.clone()), ("2", right)] {
+            let label = &labels[id];
+            assert_eq!(label["source_target"], source);
+            assert!(label.get("mask").is_none());
+            let b = &label["bounds"];
+            let disjoint = |axis: &str, length: &str| {
+                let x = b[axis].as_u64().unwrap();
+                let a = source[axis].as_u64().unwrap();
+                x + b[length].as_u64().unwrap() <= a || a + source[length].as_u64().unwrap() <= x
+            };
+            assert!(disjoint("x", "width") || disjoint("y", "height"));
+        }
+        for invalid in [
+            json!({"target":left,"generate_mask":true}),
+            json!({"target":left,"track_motion":true}),
+            json!({"target":{"x":0,"y":0,"width":480,"height":270}}),
+        ] {
+            let result = run(invalid);
+            assert!(
+                result.get("error").is_some() || result["fits"] == false,
+                "{result}"
+            );
+            assert!(result.get("proposal").is_none());
+        }
+        assert_eq!(fs::read_to_string(path).unwrap(), script);
+        assert!(server.editable_files.lock().unwrap().is_empty());
     }
 
     #[test]
