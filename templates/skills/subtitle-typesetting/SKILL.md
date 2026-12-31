@@ -27,7 +27,7 @@ Preserve accents, punctuation, ASS escapes, override tags, font names, and vecto
 When you translate a master sign, retain its composition. Check the width again after conversion.
 
 For translation alone, keep the master composition. Do not run automatic fitting.
-For new signs, use [local detection and fitting](references/files.md#fit-a-new-sign). Verify the selected region before applying changes. For simultaneous static signs that need masks, [plan the batch](references/files.md#plan-static-signs-in-one-call). Check the expanded area, color, weight, and blur against the picture. For related labels without masks, [fit the group](references/files.md#fit-a-group-of-labels) at one font size. For motion in a single shot, follow [tracking](references/files.md#track-a-new-moving-sign).
+For new signs, use [local detection and fitting](references/files.md#fit-a-new-sign). Verify the selected region before applying changes. For simultaneous static signs that need masks, [plan the batch](references/files.md#plan-static-signs-in-one-call). [Select an approved family](references/files.md#select-an-approved-family). Check the expanded area, color, weight, and blur against the picture. For related labels without masks, [fit the group](references/files.md#fit-a-group-of-labels) at one font size. For motion in a single shot, follow [tracking](references/files.md#track-a-new-moving-sign).
 
 ## Establish the evidence
 
@@ -49,7 +49,7 @@ For new signs, use [local detection and fitting](references/files.md#fit-a-new-s
 
 For visual QC, check the rendered text at entry, during motion, and at exit on the matching video.
 Check contrast, clipping, masks, collisions between signs, and font substitutions.
-Keep dialogue visible for context. Do not move or shrink signs to avoid temporary dialogue overlaps. Leave dialogue intact.
+Ignore overlap with dialogue. Do not report it or change either event.
 When only a still or a neutral background is available, identify what remains unverified.
 
 Follow [Verification](references/verification.md) after each batch. Check the exact file changes separately from the rendered appearance. Recheck any frame that an edit invalidates.

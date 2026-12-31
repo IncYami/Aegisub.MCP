@@ -10,35 +10,38 @@ Follow the [style settings](styles.md) and the project conventions. Preserve exi
 4. If the schema supports `dry_run`, call `collect_fonts` with `ass_path` and `dry_run: true`.
    Check `warnings`, `files`, and `would_copy`. Verify actual rendering separately. Otherwise, skip the tool during audits.
 
-## Select a candidate
+## Approved sign families
 
-Use the table to find a starting point. Match the actual shape, weight, width, and script of the text. Verify the required glyphs in the selected face. A Japanese visual style does not guarantee Japanese glyphs.
+Use this list for new signs. If the project defines its own list, use that list instead.
+Keep existing master fonts when you translate an approved composition.
 
-| Visual use | Candidate families |
+| Visual use | Family |
 |---|---|
-| Dialogue in Latin, Greek, or Cyrillic | Lato |
-| Marker lettering | Permanent Marker |
-| Handwriting or brush lettering | Caveat, Caveat Brush |
-| Book or document text | Tinos |
-| High-contrast serif | Playfair Display, Cormorant Garamond |
-| Condensed headings | Oswald, Bebas Neue |
-| Heavy lettering | Anton, Alfa Slab One |
-| Decorative or striped titles | Bungee, Monoton |
-| Terminal or interface | Roboto Mono, VT323, Orbitron |
-| Japanese handwriting | Yuji Boku, Zen Kurenaido |
-| Heavy or rounded Japanese signs | Dela Gothic One, M PLUS Rounded 1c |
-| Japanese body text | Noto Sans JP, Noto Serif JP |
+| Neutral labels and body text | Lato |
+| Serif text and documents | Tinos |
+| Condensed headings | Oswald |
+| Heavy display text | Anton |
+| Handwriting | Caveat |
+| Fixed-width interfaces | Roboto Mono |
+| Japanese sans serif | Noto Sans JP |
+| Japanese serif | Noto Serif JP |
 
-Lato lacks Japanese glyphs. For the exact scripts and distribution terms, check the family metadata and license in the [Google Fonts repository](https://github.com/google/fonts). Installing a font on the server does not install it on the playback device.
+Select a short list for the script and design. Use family names without weight suffixes.
+For example, compare Lato, Tinos, and Oswald for printed labels. Reserve Caveat for handwriting.
+Only include Japanese families if the target text or design requires them.
+Check [the family license](https://github.com/google/fonts) before distribution.
+
+For automatic matching, follow [Typesetting](../../subtitle-typesetting/references/files.md#select-an-approved-family).
+An installed font or a file in `fonts_dir` does not authorize a new family.
 
 ## Check local overrides
 
 These ASS fragments illustrate font selection and a temporary style reset.
 
 ```ass
-{\fnPermanent Marker\fs90\bord2.5\shad1.5}SALE
+{\fnAnton\fs90\bord2.5\shad1.5}SALE
 {\fnTinos\fs76\b0}Chapter One
-{\fnYuji Boku\fs88}日本語の看板
+{\fnNoto Serif JP\fs88}日本語の看板
 {\fnCaveat}Handwritten note{\rDefault} — dialogue text
 ```
 

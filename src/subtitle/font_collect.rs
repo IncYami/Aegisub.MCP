@@ -12,6 +12,8 @@ use std::{
 
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+use windows::installed_fonts;
 
 static FONT_LOCK: Mutex<()> = Mutex::new(());
 
@@ -462,15 +464,182 @@ fn collect_with_requests(
     })
 }
 
+// The caller stages only the validated, size-limited files used by libass.
+fn local_coverage(
+    data: &[u8],
+    wanted: &BTreeSet<String>,
+    chars: &BTreeSet<char>,
+    valid: &mut BTreeSet<String>,
+) {
+    use ttf_parser::{Face, fonts_in_collection, name_id};
+    for index in 0..fonts_in_collection(data).unwrap_or(1).min(256) {
+        let Ok(face) = Face::parse(data, index) else {
+            continue;
+        };
+        for name in face.names() {
+            if !matches!(name.name_id, name_id::FAMILY | name_id::TYPOGRAPHIC_FAMILY) {
+                continue;
+            }
+            let Some(name) = name.to_string() else {
+                continue;
+            };
+            let key = normalized_name(&name);
+            if wanted.contains(&key)
+                && !valid.contains(&key)
+                && chars
+                    .iter()
+                    .all(|&ch| face.glyph_index(ch).is_some_and(|glyph| glyph.0 != 0))
+            {
+                valid.insert(key);
+                break;
+            }
+        }
+    }
+}
+
+pub(super) fn validate_candidates(
+    candidates: &[String],
+) -> std::result::Result<BTreeSet<String>, String> {
+    if !(1..=8).contains(&candidates.len()) {
+        return Err("Supply 1 to 8 approved font families".into());
+    }
+    let mut wanted = BTreeSet::new();
+    for family in candidates {
+        if family.trim() != family
+            || family.is_empty()
+            || family.len() > 128
+            || family.starts_with('@')
+            || family.contains(['\\', '{', '}', ','])
+            || family.chars().any(char::is_control)
+            || !wanted.insert(normalized_name(family))
+        {
+            return Err("Use distinct, plain family names in font_candidates".into());
+        }
+    }
+    Ok(wanted)
+}
+
+/// Preserve approval order. Require one face to cover the entire visible sample.
+pub(super) fn eligible_families(
+    candidates: &[String],
+    fonts_dir: Option<&Path>,
+    text: &str,
+) -> std::result::Result<Vec<String>, String> {
+    let wanted = validate_candidates(candidates)?;
+    let chars: BTreeSet<_> = text
+        .replace(r"\h", " ")
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect();
+    let mut valid = BTreeSet::new();
+    if let Some(dir) = fonts_dir {
+        for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            let data = fs::read(path).map_err(|e| e.to_string())?;
+            local_coverage(&data, &wanted, &chars, &mut valid);
+            if valid == wanted {
+                break;
+            }
+        }
+    }
+    if valid != wanted {
+        let requests: Vec<_> = wanted
+            .difference(&valid)
+            .map(|font| FontRequest {
+                font: font.clone(),
+                bold: false,
+                italic: false,
+                chars: chars.clone(),
+            })
+            .collect();
+        let faces = installed_fonts(&requests).map_err(|e| e.to_string())?;
+        for request in requests {
+            if faces.iter().any(|face| {
+                normalized_name(&face.family) == request.font
+                    && missing_glyphs(&request, face).is_some_and(|missing| missing.is_empty())
+            }) {
+                valid.insert(request.font);
+            }
+        }
+    }
+    let selected: Vec<_> = candidates
+        .iter()
+        .filter(|name| valid.contains(&normalized_name(name)))
+        .cloned()
+        .collect();
+    if selected.is_empty() {
+        return Err(
+            "No approved font family covers the sign. Check font_candidates and fonts_dir".into(),
+        );
+    }
+    Ok(selected)
+}
+
+#[cfg(test)]
+mod candidate_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_unsafe_and_duplicate_font_candidates() {
+        for invalid in ["", " Tinos", "@Test", "A,B", "A\\b1", "{A}", "A\nB", "A\0B"] {
+            assert!(validate_candidates(&[invalid.into()]).is_err());
+        }
+        assert!(validate_candidates(&[]).is_err());
+        assert!(validate_candidates(&["Lato".into(), "lato".into()]).is_err());
+        assert!(validate_candidates(&vec![String::from("X"); 9]).is_err());
+        assert!(validate_candidates(&["M PLUS Rounded 1c".into(), "Noto Sans JP".into()]).is_ok());
+    }
+
+    #[test]
+    fn local_filenames_do_not_authorize_a_family() {
+        let mut valid = BTreeSet::new();
+        local_coverage(
+            b"Lato",
+            &BTreeSet::from(["lato".into()]),
+            &BTreeSet::from(['A']),
+            &mut valid,
+        );
+        assert!(valid.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn installed_families_require_approval_and_coverage() {
+        let allowed = ["Segoe UI".into(), "P12 missing font".into(), "Arial".into()];
+        assert_eq!(
+            eligible_families(&allowed, None, "AÇÃO").unwrap(),
+            ["Segoe UI", "Arial"]
+        );
+        assert!(eligible_families(&allowed[1..2], None, "A").is_err());
+        assert!(eligible_families(&allowed, None, "\u{10ffff}").is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn checks_local_family_and_full_glyph_coverage() {
+        let data =
+            fs::read(Path::new(&std::env::var_os("WINDIR").unwrap()).join("Fonts/arial.ttf"))
+                .unwrap();
+        let wanted = BTreeSet::from(["arial".into(), "arial extra".into()]);
+        let mut valid = BTreeSet::new();
+        local_coverage(
+            &data,
+            &wanted,
+            &BTreeSet::from(['Á', 'Ç', '\u{10ffff}']),
+            &mut valid,
+        );
+        assert!(valid.is_empty());
+        local_coverage(&data, &wanted, &BTreeSet::from(['Á', 'Ç']), &mut valid);
+        assert_eq!(valid, BTreeSet::from(["arial".into()]));
+    }
+}
+
 pub fn collect_fonts(
     subtitle: &str,
     destination: Option<&str>,
     dry_run: bool,
 ) -> Result<FontCollectionResult> {
     let (subtitle, requests) = load_requests(Path::new(subtitle))?;
-    #[cfg(windows)]
-    let faces = windows::installed_fonts(&requests)?;
-    #[cfg(not(windows))]
     let faces = installed_fonts(&requests)?;
     collect_with_requests(subtitle, destination, &requests, &faces, dry_run)
 }

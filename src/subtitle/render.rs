@@ -212,6 +212,12 @@ impl LocalFonts {
         })
     }
 
+    pub(super) fn directory(&self) -> Option<std::path::PathBuf> {
+        self.workspace
+            .as_ref()
+            .map(|workspace| workspace.path().join("fonts"))
+    }
+
     pub(super) fn render(
         &self,
         video: Option<&str>,

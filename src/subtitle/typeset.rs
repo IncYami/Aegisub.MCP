@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 mod batch;
 mod expansion;
+mod family;
 mod pipeline;
 mod typography;
 pub use batch::BatchItem;
@@ -37,6 +38,9 @@ pub struct TypesettingArgs {
     pub ass_path: String,
     /// Optional directory of trusted local fonts. Use the same directory for previews.
     pub fonts_dir: Option<String>,
+    /// Font families to compare against the video source in create mode.
+    #[serde(default)]
+    pub font_candidates: Option<Vec<String>>,
     /// Additional sign style names. Defaults include SIGN, SIGNS, TS and Typesetting.
     #[serde(default)]
     pub sign_styles: Vec<String>,
@@ -118,6 +122,8 @@ pub struct TypesettingResult {
     pub overlaps: Vec<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub proposal: Option<TypesettingProposal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub group_proposals: std::collections::BTreeMap<usize, TypesettingProposal>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -332,13 +338,14 @@ fn validate_members(
 
 fn fit_group(
     args: &TypesettingArgs,
-    doc: &Document,
-    (size, sample_ms): ((u32, u32), u64),
+    scene: &pipeline::Scene<'_>,
     members: &[GroupTarget],
+    font_family: Option<&str>,
     appearances: &std::collections::BTreeMap<usize, typography::Appearance>,
     blocked: impl Fn(usize, &PixelRect) -> bool,
     draw: &impl Fn(usize, &str, u64) -> Result<image::RgbaImage>,
 ) -> Result<Option<(Proposals, Vec<PixelRect>)>> {
+    let (doc, size, sample_ms) = (scene.doc, scene.size, scene.sample_ms);
     let lo = args.min_font_size.unwrap_or_else(|| {
         let default = (size.1 / 45).max(8);
         if args.batch.is_some() {
@@ -365,8 +372,11 @@ fn fit_group(
         for member in members {
             let id = member.event_id;
             let target = &member.target;
-            let (prefix, tag, suffix, _) =
+            let (mut prefix, tag, suffix, _) =
                 candidate(&doc.events[id - 1].raw_text, target, args.mode)?;
+            if let Some(family) = font_family {
+                prefix.push_str(&format!("\\fn{family}"));
+            }
             let appearance = appearances
                 .get(&id)
                 .map(typography::Appearance::tags)
@@ -438,6 +448,14 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         .iter()
         .find(|e| e.id == args.event_id)
         .ok_or_else(|| error("Unknown event ID"))?;
+    if args.font_candidates.is_some()
+        && (!matches!(args.mode, TypesettingMode::Create) || args.video_path.is_none())
+    {
+        return Err(error("font_candidates requires create mode and video_path"));
+    }
+    if let Some(list) = &args.font_candidates {
+        super::font_collect::validate_candidates(list).map_err(error)?;
+    }
     if args.collision_padding > size.0.max(size.1) {
         return Err(error("Collision padding exceeds PlayRes"));
     }
@@ -451,15 +469,15 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     if !(start..end).contains(&sample_ms) {
         return Err(error("Choose sample_ms inside the event"));
     }
+    let plan = pipeline::Scene {
+        doc: &doc,
+        lines: &lines,
+        size,
+        interval: (start, end),
+        sample_ms,
+        fonts: &fonts,
+    };
     if let Some(items) = &args.batch {
-        let plan = pipeline::Scene {
-            doc: &doc,
-            lines: &lines,
-            size,
-            interval: (start, end),
-            sample_ms,
-            fonts: &fonts,
-        };
         let result = plan.analyze(&args, items)?;
         if Document::open(path)?.revision != doc.revision {
             return Err(error("Revision changed during batch analysis"));
@@ -471,7 +489,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         if !matches!(args.mode, TypesettingMode::Create)
             || !(2..=8).contains(&args.group_targets.len())
             || args.group_targets[0].event_id != args.event_id
-            || args.video_path.is_some()
+            || (args.video_path.is_some() && args.font_candidates.is_none())
             || args.target.is_some()
         {
             return Err(error(
@@ -537,7 +555,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     }
     let (mut detection, frame) = match args.video_path.as_deref() {
         None => (None, None),
-        Some(video) if args.target.is_some() => (
+        Some(video) if args.target.is_some() || grouped => (
             None,
             Some(super::detection::sample(video, sample_ms, args.offset_ms)?.1),
         ),
@@ -606,6 +624,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             sample_ms,
             bounds: None,
             proposal: None,
+            font_family: None,
             group_proposals: std::collections::BTreeMap::new(),
             overlaps: vec![],
             batch_results: Default::default(),
@@ -620,6 +639,24 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     {
         return Err(error("Target must fit inside PlayRes"));
     }
+    let chosen_family = if let Some(candidates) = &args.font_candidates {
+        let frame = frame
+            .as_ref()
+            .ok_or_else(|| error("font_candidates requires a sampled video frame"))?;
+        let members = if grouped {
+            args.group_targets
+                .iter()
+                .map(|member| (member.event_id, member.target.clone()))
+                .collect::<Vec<_>>()
+        } else {
+            vec![(event.id, args.mask_target.as_ref().unwrap_or(t).clone())]
+        };
+        Some(family::choose_font_family(
+            &plan, candidates, &members, frame,
+        )?)
+    } else {
+        None
+    };
     let motion = if args.track_motion {
         let (Some(video), Some(first), Some(frame)) =
             (args.video_path.as_deref(), selected, frame.as_ref())
@@ -712,9 +749,9 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     if grouped {
         let attempt = fit_group(
             &args,
-            &doc,
-            (size, sample_ms),
+            &plan,
             &args.group_targets,
+            chosen_family.as_deref(),
             &Default::default(),
             |_, b| !collision::hits(b, &obstacles, pad).is_empty(),
             &draw,
@@ -756,6 +793,9 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             if mask.is_none() {
                 warnings.push("The source lettering remains visible. Check the composite before applying this proposal.".into());
             }
+        }
+        if let Some(family) = chosen_family.as_deref() {
+            prefix.push_str(&format!("\\fn{family}"));
         }
         let mut lo = args.min_font_size.unwrap_or((size.1 / 45).max(8));
         let mut hi = args.max_font_size.unwrap_or((t.height * 2).min(512));
@@ -913,6 +953,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         sample_ms,
         bounds,
         proposal,
+        font_family: chosen_family,
         group_proposals,
         batch_results: Default::default(),
         overlaps,
@@ -962,6 +1003,7 @@ mod tests {
         let args = TypesettingArgs {
             ass_path: path.into(),
             fonts_dir: None,
+            font_candidates: None,
             collision_padding: 0,
             allow_overlap_ids: vec![],
             sign_styles: vec![],
@@ -1079,6 +1121,7 @@ mod tests {
         let b = alpha_bounds(&img).unwrap();
         assert_eq!((b.x, b.y, b.width, b.height), (2, 3, 8, 5));
     }
+
     #[test]
     fn create_protects_existing_compositions() {
         let t = TargetRect {

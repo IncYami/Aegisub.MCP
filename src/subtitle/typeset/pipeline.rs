@@ -12,6 +12,8 @@ pub struct Placement {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub appearance: Option<typography::Appearance>,
     pub proposal: TypesettingProposal,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
 }
 
 pub(super) struct Scene<'a> {
@@ -167,7 +169,6 @@ impl Scene<'_> {
             typography::harmonize(&mut appearances, &ids);
         }
         drop(cache);
-        drop(frame);
         let draw = |id, raw: &str, time| {
             self.fonts.render(
                 None,
@@ -200,6 +201,25 @@ impl Scene<'_> {
         let mut results = BTreeMap::new();
         for indices in groups {
             let group: Vec<_> = indices.iter().map(|&i| members[i].clone()).collect();
+            let family = if let Some(candidates) = &args.font_candidates {
+                let visual_members = indices
+                    .iter()
+                    .map(|&index| {
+                        (
+                            items[index].event_id,
+                            masks[&items[index].event_id].target.clone(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                Some(family::choose_font_family(
+                    self,
+                    candidates,
+                    &visual_members,
+                    &frame,
+                )?)
+            } else {
+                None
+            };
             let blocked = |id, b: &PixelRect| {
                 !collision::hits(b, &obstacles, args.collision_padding).is_empty()
                     || reserved
@@ -211,9 +231,9 @@ impl Scene<'_> {
             };
             let Some((mut proposals, bounds)) = fit_group(
                 args,
-                self.doc,
-                (self.size, self.sample_ms),
+                self,
                 &group,
+                family.as_deref(),
                 &appearances,
                 blocked,
                 &draw,
@@ -239,12 +259,13 @@ impl Scene<'_> {
                         proposal: proposals
                             .remove(&id)
                             .ok_or_else(|| error("Missing batch lettering"))?,
+                        font_family: family.clone(),
                     },
                 );
             }
         }
         let primary = &results[&args.event_id];
-        let warning = "Preview all masks below the lettering. Check nearby artwork and simultaneous dialogue.";
+        let warning = "Preview all masks below the lettering. Check nearby artwork.";
         warnings.push(warning.into());
         Ok(TypesettingResult {
             revision: self.doc.revision.clone(),
@@ -261,6 +282,7 @@ impl Scene<'_> {
             mask: None,
             masks: Default::default(),
             proposal: None,
+            font_family: None,
             group_proposals: Default::default(),
             batch_results: results,
             warnings,
@@ -325,10 +347,11 @@ mod tests {
         }
         fs::write(&file, &script).unwrap();
         let revision = Document::open(&file).unwrap().revision;
-        let run = |second_x, second_target, group: &str| {
+        let analyze = |second_x, second_target, group: &str, families: Option<Vec<&str>>| {
             analyze_typesetting(serde_json::from_value(json!({
             "ass_path":file,"video_path":video,"event_id":1,"expected_revision":revision,
             "mode":"create","generate_mask":true,"min_font_size":18,"max_font_size":18,
+            "font_candidates":families,
             "batch":[
                 {"event_id":1,"mask_target":{"x":15,"y":60,"width":100,"height":42},"group":"labels"},
                 {"event_id":2,"mask_target":{"x":second_x,"y":60,"width":100,"height":42},
@@ -336,7 +359,33 @@ mod tests {
             ]
         })).unwrap())
         };
+        let run = |x, t, group: &str| analyze(x, t, group, None);
         let out = run(200, 200, "labels").unwrap();
+        assert!(
+            out.batch_results
+                .values()
+                .all(|item| item.font_family.is_none())
+        );
+        assert!(
+            out.warnings
+                .iter()
+                .all(|warning| !warning.to_lowercase().contains("dialogue"))
+        );
+        #[cfg(windows)]
+        {
+            let matched = analyze(
+                200,
+                200,
+                "labels",
+                Some(vec!["Segoe UI", "P12 nonexistent"]),
+            )
+            .unwrap();
+            for item in matched.batch_results.values() {
+                assert_eq!(item.font_family.as_deref(), Some("Segoe UI"));
+                assert!(item.proposal.raw_text.contains(r"\fnSegoe UI\"));
+            }
+            assert!(analyze(200, 200, "labels", Some(vec!["P12 nonexistent"])).is_err());
+        }
         assert!(out.fits);
         assert_eq!(out.batch_results.len(), 2);
         let first = &out.batch_results[&1];

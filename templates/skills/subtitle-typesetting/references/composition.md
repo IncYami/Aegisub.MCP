@@ -34,7 +34,7 @@ For static placement, use one `\pos(x,y)`. For a manually composed sign, use `\q
 
 1. Check the actual style and all local overrides. Inspect `\r` and named resets before changing a span.
 2. Compare letter shapes, stroke weight, width, spacing, and visible height. Match the printed result rather than relying on nominal font size.
-3. Select a family that covers all characters. Check accents, combining marks, punctuation, and joined characters. Avoid splitting shaped clusters with individual tags.
+3. Select an [approved family](files.md#select-an-approved-family) that covers all characters. Check accents, combining marks, punctuation, and joined characters. Avoid splitting shaped clusters with individual tags.
 4. Match the interior fill first. Sample away from antialiased edges. Then adjust the outline, shadow, transparency, and blur against the same frame.
 5. Use ASS override colors in `&HBBGGRR&` order. For example, RGB `#2255AA` becomes `\1c&HAA5522&`. Alpha runs from `&H00&` for opaque to `&HFF&` for transparent.
 6. Set local properties only where the base differs from the reference. Preserve inherited values that already work. Check the influence of style resets and transparency on later spans.
@@ -42,7 +42,7 @@ For static placement, use one `\pos(x,y)`. For a manually composed sign, use `\q
 Example of a centered static label in a 1920×1080 script. The sample assumes the specified font is available.
 
 ```ass
-{\an5\pos(960,270)\q2\fnArial\fs72\b1\bord2\shad0\1c&HAA5522&\3c&HFFFFFF&}NORTH EXIT
+{\an5\pos(960,270)\q2\fnLato\fs72\b1\bord2\shad0\1c&HAA5522&\3c&HFFFFFF&}NORTH EXIT
 ```
 
 ## Fit approved text
@@ -51,7 +51,7 @@ Example of a centered static label in a 1920×1080 script. The sample assumes th
 - If the project permits a new `\N`, choose a natural boundary. Keep related words together and preserve reading order. A line break can change the height and position of the entire block.
 - For messages and lists, align repeated rows and columns. Keep deliberate differences between headings, body text, and small labels.
 - For credits and lyrics, check concurrent names, artwork, translated lines, and original-language tracks. Preserve their hierarchy. Keep titles consistent across the series when a project convention exists.
-- Prevent collisions between signs only. Keep dialogue and songs out of automatic spacing. Report serious readability issues without changing unrelated events.
+- Prevent collisions between signs only. Keep dialogue and songs out of automatic spacing. Ignore overlaps with dialogue.
 - If the translated text still cannot fit legibly, report the available area and the offending text. Leave wording changes to review.
 
 Check the result at normal playback size. A close visual match can still be too difficult to read.

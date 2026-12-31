@@ -29,7 +29,7 @@ Use `render_frames` in `composite` mode with the matching video. Check a player 
 2. Compare the clean image with the full composition at the same timestamp. Include simultaneous subtitles, masks, and effects. Inspect at normal playback size and at full resolution.
 3. Check the frame before entry, the first visible frame, a middle frame, the last visible frame, and the first frame after exit. Use actual frame timestamps for variable frame rates. The end time is exclusive.
 4. For motion, sample the transition boundaries and points of maximum displacement. Check the full interval at playback speed when available. Look for drift, jumps, flicker, clipping, and one-frame gaps.
-5. Verify readability, contrast, anchor stability, perspective, edge quality, and overlap with speakers or credits. Check that the effect preserves the reading order.
+5. Verify readability, contrast, anchor stability, perspective, edge quality, and overlap with other signs. Ignore dialogue overlaps. Check that the effect preserves the reading order.
 6. After any correction, repeat the affected checks on the new revision. Never use a preview from an earlier revision as proof of the final result.
 
 Report the event IDs, time ranges, and any remaining dependencies. Distinguish a file audit, an isolated test render, a check against the actual video, and playback review. State which checks remain open.

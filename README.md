@@ -373,6 +373,19 @@ For new signs only, set `min_scale_x` from 90 to 100 to allow horizontal compres
 Only use `adapt` for an explicit resize of a simple positioned sign. It preserves placement and can reduce font size.
 During translation, retain existing master compositions. Never run fitting automatically.
 
+### Select a family by visual similarity
+
+For a new sign, supply `video_path` and `mode: "create"` to `analyze_typesetting`.
+Pass a short list of approved family names, for example `"font_candidates": ["Lato", "Tinos", "Oswald"]`.
+The [project list](templates/skills/subtitle-technical/references/fonts.md#approved-sign-families) guides the caller.
+The server treats the supplied list as the complete selection. It does not read project instructions.
+
+- Supply 1 to 8 distinct families. Use family names without ASS tags or filenames.
+- Use installed faces or supply `fonts_dir`. The server checks the uppercase text against available glyphs.
+- Check `font_family` and the proposed `\fn`. Each named batch group uses one family. Independent items can use different families.
+- If no candidate covers the text, the request fails. Omit the list to preserve the style family.
+- Verify the result with the same fonts. Visual similarity estimates the appearance. It cannot identify a source font.
+
 ### Check local fonts and collisions
 
 Use the same `fonts_dir` for `analyze_typesetting` and ASS previews in `render_frames`.
@@ -382,7 +395,7 @@ Check the composite for font substitutions. An available folder does not guarant
 
 Only signs reserve space for other signs. The default styles are `SIGN`, `SIGNS`, `TS`, and `Typesetting` (case-insensitive).
 For other sign styles, supply their exact names in `sign_styles`. Never include dialogue or song styles.
-Keep dialogue visible in the composite. A temporary dialogue overlap alone does not justify moving, shrinking, or retiming an event.
+Ignore overlap with dialogue. Do not report it or adjust either event.
 
 - Set `collision_padding` in PlayRes units for the minimum gap between rendered bounds. The default is zero.
 - Use `allow_overlap_ids` only for confirmed intentional layers, such as the sign's own mask. Refresh IDs after structural edits.
@@ -434,7 +447,7 @@ Set the top-level `event_id` to the first item. For each item, supply these fiel
 - Use `event_id` for the ASS event. Use one confirmed `region_id` or a source rectangle in `mask_target`.
 - Omit `target` to expand the lettering into clear space at the sampled times. The source mask stays separate.
 - To limit placement, supply an explicit `target` in PlayRes units. Check the returned rectangle against nearby artwork.
-- Check `appearance` for the estimated ink color, bold setting, and blur. The server keeps the style's font family.
+- Check `appearance` for the estimated ink color, bold setting, and blur. Without `font_candidates`, the server keeps the style's font family.
 - To preserve the style's color, weight, and blur, set `match_typography: false` on that item.
 - To share a font size, give up to eight labels the same `group` name. Omit the name for independent titles.
 
@@ -449,7 +462,7 @@ If any mask or placement fails, check the reported events. The server returns no
 Read `batch_results` by ASS event ID. Check each `mask.target`, lettering `target`, and rendered `bounds`.
 Analysis leaves the file intact. After approval, apply `proposal.raw_text` with `update_ass_events`.
 Use `mask.raw_text` for separate drawings below the text. Refresh the revision after each edit.
-Preview the full scene with dialogue. For moving signs, analyze each sign separately.
+Ignore overlaps with dialogue. For moving signs, analyze each sign separately.
 
 For example, fit two labels and an independent title in one call.
 
@@ -476,7 +489,8 @@ For example, fit two labels and an independent title in one call.
 Use one group for labels with the same visual role. Fit titles and captions separately.
 In `create` mode, supply `group_targets` instead of `target`. Put the primary `event_id` first.
 Use 2 to 8 distinct sign events with identical start and end times. Use one plain line per event.
-Give each event its own rectangle in PlayRes units. Omit video, motion, and mask parameters.
+Give each event its own rectangle in PlayRes units. Omit motion and masks.
+For a shared family, supply `font_candidates` and `video_path` together. Otherwise, omit both.
 For example, use `group_targets: [{"event_id": 4, "target": {"x": 100, "y": 400, "width": 180, "height": 36}}, {"event_id": 5, "target": {"x": 300, "y": 400, "width": 180, "height": 36}}]` with `event_id: 4`.
 Use ASS event IDs here. Detection IDs identify image regions only.
 
@@ -505,7 +519,7 @@ A mask can hide nearby artwork. Check all three views with `render_frames`.
 
 1. Use `mask.raw_text` as `text` in a separate `create_ass_events` event. Match the sign interval.
 2. Use a lower layer than the translated text. Use a neutral style with normal borders and no effects.
-3. Check the composite at entry, midpoint, and exit. Check adjacent shots and simultaneous dialogue.
+3. Check the composite at entry, midpoint, and exit. Check adjacent shots and other signs.
 4. To change a supported drawing, replace the complete `raw_text` with `update_ass_events`. Never send drawing coordinates to a translation tool.
 
 Use one override block with `\p1` through `\p9`, a space-separated path that starts with `m`, and a final `{\p0}`.
