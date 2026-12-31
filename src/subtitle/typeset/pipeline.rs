@@ -14,6 +14,8 @@ pub struct Placement {
     pub proposal: TypesettingProposal,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_family: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_variant: Option<crate::subtitle::font_collect::FontVariant>,
 }
 
 pub(super) struct Scene<'a> {
@@ -35,6 +37,23 @@ fn pixels(t: &TargetRect) -> PixelRect {
 }
 
 impl Scene<'_> {
+    pub(super) fn draw_sign(
+        &self,
+        id: usize,
+        raw: &str,
+        time: u64,
+        variant: Option<&crate::subtitle::font_collect::FontVariant>,
+    ) -> Result<image::RgbaImage> {
+        let ass = isolated(self.doc, self.lines, id, raw);
+        let (w, h) = self.size;
+        if let Some(variant) = variant {
+            self.fonts
+                .render_verified(&ass, time, w, h, variant)?
+                .ok_or_else(|| error("Cannot verify the selected font variant in the fitted sign"))
+        } else {
+            self.fonts.render(None, Some(&ass), time, 0, w, h)
+        }
+    }
     pub fn analyze(
         &self,
         args: &TypesettingArgs,
@@ -169,16 +188,7 @@ impl Scene<'_> {
             typography::harmonize(&mut appearances, &ids);
         }
         drop(cache);
-        let draw = |id, raw: &str, time| {
-            self.fonts.render(
-                None,
-                Some(&isolated(self.doc, self.lines, id, raw)),
-                time,
-                0,
-                self.size.0,
-                self.size.1,
-            )
-        };
+        let draw = |id, raw: &str, time| self.draw_sign(id, raw, time, None);
         let mut allowed = args.allow_overlap_ids.clone();
         allowed.extend(items.iter().skip(1).map(|i| i.event_id));
         let obstacles = collision::sample(
@@ -201,7 +211,7 @@ impl Scene<'_> {
         let mut results = BTreeMap::new();
         for indices in groups {
             let group: Vec<_> = indices.iter().map(|&i| members[i].clone()).collect();
-            let family = if let Some(candidates) = &args.font_candidates {
+            let variant = if let Some(candidates) = &args.font_candidates {
                 let visual_members = indices
                     .iter()
                     .map(|&index| {
@@ -211,9 +221,10 @@ impl Scene<'_> {
                         )
                     })
                     .collect::<Vec<_>>();
-                Some(family::choose_font_family(
+                Some(family::choose_variant(
                     self,
                     candidates,
+                    args,
                     &visual_members,
                     &frame,
                 )?)
@@ -229,14 +240,16 @@ impl Scene<'_> {
                         collision::intersects(&prior.bounds, b, args.collision_padding)
                     })
             };
+            let variant_draw =
+                |id, raw: &str, time| self.draw_sign(id, raw, time, variant.as_ref());
             let Some((mut proposals, bounds)) = fit_group(
                 args,
                 self,
                 &group,
-                family.as_deref(),
+                variant.as_ref(),
                 &appearances,
                 blocked,
-                &draw,
+                &variant_draw,
             )?
             else {
                 let ids: Vec<_> = group.iter().map(|g| g.event_id).collect();
@@ -259,7 +272,8 @@ impl Scene<'_> {
                         proposal: proposals
                             .remove(&id)
                             .ok_or_else(|| error("Missing batch lettering"))?,
-                        font_family: family.clone(),
+                        font_family: variant.as_ref().map(|v| v.family.clone()),
+                        font_variant: variant.clone(),
                     },
                 );
             }
@@ -282,7 +296,8 @@ impl Scene<'_> {
             mask: None,
             masks: Default::default(),
             proposal: None,
-            font_family: None,
+            font_family: primary.font_family.clone(),
+            font_variant: primary.font_variant.clone(),
             group_proposals: Default::default(),
             batch_results: results,
             warnings,
@@ -364,7 +379,7 @@ mod tests {
         assert!(
             out.batch_results
                 .values()
-                .all(|item| item.font_family.is_none())
+                .all(|item| item.font_family.is_none() && item.font_variant.is_none())
         );
         assert!(
             out.warnings
@@ -382,7 +397,21 @@ mod tests {
             .unwrap();
             for item in matched.batch_results.values() {
                 assert_eq!(item.font_family.as_deref(), Some("Segoe UI"));
-                assert!(item.proposal.raw_text.contains(r"\fnSegoe UI\"));
+                let variant = item.font_variant.as_ref().unwrap();
+                assert_eq!(variant.family, "Segoe UI");
+                assert!(variant.weight > 0);
+                assert!(item.proposal.raw_text.contains(&variant.tags()));
+                assert_eq!(item.font_variant, matched.font_variant);
+                assert_eq!(
+                    item.proposal
+                        .raw_text
+                        .split('\\')
+                        .filter(|s| s
+                            .strip_prefix('b')
+                            .is_some_and(|tag| tag.starts_with(|c: char| c.is_ascii_digit())))
+                        .count(),
+                    1
+                );
             }
             assert!(analyze(200, 200, "labels", Some(vec!["P12 nonexistent"])).is_err());
         }

@@ -2,8 +2,9 @@ use super::{FontFace, FontRequest, Result, error, normalized_name, standardized_
 use std::{collections::BTreeSet, path::PathBuf};
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_OBLIQUE,
-    DWRITE_INFORMATIONAL_STRING_FULL_NAME, DWriteCreateFactory, IDWriteFactory, IDWriteFont,
-    IDWriteLocalFontFileLoader, IDWriteLocalizedStrings,
+    DWRITE_INFORMATIONAL_STRING_FULL_NAME, DWRITE_INFORMATIONAL_STRING_TYPOGRAPHIC_FAMILY_NAMES,
+    DWriteCreateFactory, IDWriteFactory, IDWriteFont, IDWriteLocalFontFileLoader,
+    IDWriteLocalizedStrings,
 };
 use windows::core::Interface;
 
@@ -122,6 +123,14 @@ fn local_path(font: &IDWriteFont) -> windows::core::Result<Option<PathBuf>> {
 }
 
 pub(super) fn installed_fonts(requests: &[FontRequest]) -> Result<Vec<FontFace>> {
+    discover(requests, false)
+}
+
+pub(super) fn variant_fonts(requests: &[FontRequest]) -> Result<Vec<FontFace>> {
+    discover(requests, true)
+}
+
+fn discover(requests: &[FontRequest], include_variants: bool) -> Result<Vec<FontFace>> {
     let factory: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }
         .map_err(|e| error(format!("Cannot create DirectWrite factory: {e}")))?;
     let mut collection = None;
@@ -155,12 +164,30 @@ pub(super) fn installed_fonts(requests: &[FontRequest]) -> Result<Vec<FontFace>>
                 )
             }
             .map_err(|e| error(format!("Cannot read installed full font names: {e}")))?;
-            let full_names = full_names
+            let mut full_names = full_names
                 .as_ref()
                 .map(localized)
                 .transpose()
                 .map_err(|e| error(format!("Cannot read installed full font names: {e}")))?
                 .unwrap_or_default();
+            // DirectWrite can expose Medium and ExtraBold as separate Win32 families.
+            if include_variants {
+                let mut strings = None;
+                unsafe {
+                    font.GetInformationalStrings(
+                        DWRITE_INFORMATIONAL_STRING_TYPOGRAPHIC_FAMILY_NAMES,
+                        &mut strings,
+                        &mut exists,
+                    )
+                }
+                .map_err(|e| error(format!("Cannot read typographic family: {e}")))?;
+                if let Some(strings) = strings {
+                    full_names.extend(
+                        localized(&strings)
+                            .map_err(|e| error(format!("Cannot read family aliases: {e}")))?,
+                    );
+                }
+            }
             let names = localized_family_names
                 .iter()
                 .chain(full_names.iter())

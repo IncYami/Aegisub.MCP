@@ -52,7 +52,9 @@ Match the weight to the source lettering. Use one weight for labels with the sam
 | Large, prominent titles with very heavy strokes | ExtraBold 800 |
 
 Pass `Shippori Mincho B1` once in `font_candidates`. Check the selected face in the rendered frame.
-The automatic bold estimate distinguishes regular and bold only. Verify Medium and ExtraBold separately before delivery.
+Check `font_variant.weight` and `font_variant.postscript_name` against the intended face.
+Keep the returned ASS name and bold tag together. For example, `{\fnShippori Mincho B1 ExtraBold\b0}` selects the named ExtraBold face.
+A numeric weight alone can select a different face or produce synthetic bold.
 
 ## Check local overrides
 

@@ -124,6 +124,8 @@ pub struct TypesettingResult {
     pub proposal: Option<TypesettingProposal>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_family: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_variant: Option<super::font_collect::FontVariant>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub group_proposals: std::collections::BTreeMap<usize, TypesettingProposal>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -340,7 +342,7 @@ fn fit_group(
     args: &TypesettingArgs,
     scene: &pipeline::Scene<'_>,
     members: &[GroupTarget],
-    font_family: Option<&str>,
+    font_variant: Option<&super::font_collect::FontVariant>,
     appearances: &std::collections::BTreeMap<usize, typography::Appearance>,
     blocked: impl Fn(usize, &PixelRect) -> bool,
     draw: &impl Fn(usize, &str, u64) -> Result<image::RgbaImage>,
@@ -372,19 +374,26 @@ fn fit_group(
         for member in members {
             let id = member.event_id;
             let target = &member.target;
-            let (mut prefix, tag, suffix, _) =
+            let (prefix, tag, suffix, _) =
                 candidate(&doc.events[id - 1].raw_text, target, args.mode)?;
-            if let Some(family) = font_family {
-                prefix.push_str(&format!("\\fn{family}"));
-            }
             let appearance = appearances
                 .get(&id)
-                .map(typography::Appearance::tags)
+                .map(|appearance| {
+                    if font_variant.is_some() {
+                        appearance.tags_without_weight()
+                    } else {
+                        appearance.tags()
+                    }
+                })
                 .unwrap_or_default();
             let make = |scale: u32| -> Result<Option<(TypesettingProposal, PixelRect)>> {
                 let scale_x = (scale != 100).then_some(scale);
                 let width = scale_x.map(|s| format!(r"\fscx{s}")).unwrap_or_default();
-                let raw_text = format!("{prefix}{tag}{font_size}{width}{appearance}{suffix}");
+                let variant_tags = font_variant
+                    .map(|variant| variant.tags())
+                    .unwrap_or_default();
+                let raw_text =
+                    format!("{prefix}{tag}{font_size}{width}{appearance}{variant_tags}{suffix}");
                 let Some(b) = alpha_bounds(&draw(id, &raw_text, sample_ms)?) else {
                     return Ok(None);
                 };
@@ -625,6 +634,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             bounds: None,
             proposal: None,
             font_family: None,
+            font_variant: None,
             group_proposals: std::collections::BTreeMap::new(),
             overlaps: vec![],
             batch_results: Default::default(),
@@ -639,7 +649,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     {
         return Err(error("Target must fit inside PlayRes"));
     }
-    let chosen_family = if let Some(candidates) = &args.font_candidates {
+    let chosen_variant = if let Some(candidates) = &args.font_candidates {
         let frame = frame
             .as_ref()
             .ok_or_else(|| error("font_candidates requires a sampled video frame"))?;
@@ -651,8 +661,8 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         } else {
             vec![(event.id, args.mask_target.as_ref().unwrap_or(t).clone())]
         };
-        Some(family::choose_font_family(
-            &plan, candidates, &members, frame,
+        Some(family::choose_variant(
+            &plan, candidates, &args, &members, frame,
         )?)
     } else {
         None
@@ -706,16 +716,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         }
     }
     drop(frame);
-    let draw = |id, raw: &str, time| {
-        fonts.render(
-            None,
-            Some(&isolated(&doc, &lines, id, raw)),
-            time,
-            0,
-            size.0,
-            size.1,
-        )
-    };
+    let draw = |id, raw: &str, time| plan.draw_sign(id, raw, time, None);
     let pad = args.collision_padding;
     let mut allowed = args.allow_overlap_ids.clone();
     allowed.extend(args.group_targets.iter().skip(1).map(|g| g.event_id));
@@ -742,6 +743,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
     if !obstacles.is_empty() {
         warnings.push("Collision checks use isolated event bounds at sampled times. Verify automatic stacking and animated layers in the composite.".into());
     }
+    let draw = |id, raw: &str, time| plan.draw_sign(id, raw, time, chosen_variant.as_ref());
     let mut proposal = None;
     let mut group_proposals = std::collections::BTreeMap::new();
     let mut fit_failed = false;
@@ -751,7 +753,7 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
             &args,
             &plan,
             &args.group_targets,
-            chosen_family.as_deref(),
+            chosen_variant.as_ref(),
             &Default::default(),
             |_, b| !collision::hits(b, &obstacles, pad).is_empty(),
             &draw,
@@ -794,8 +796,8 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
                 warnings.push("The source lettering remains visible. Check the composite before applying this proposal.".into());
             }
         }
-        if let Some(family) = chosen_family.as_deref() {
-            prefix.push_str(&format!("\\fn{family}"));
+        if let Some(variant) = chosen_variant.as_ref() {
+            prefix.push_str(&variant.tags());
         }
         let mut lo = args.min_font_size.unwrap_or((size.1 / 45).max(8));
         let mut hi = args.max_font_size.unwrap_or((t.height * 2).min(512));
@@ -953,7 +955,10 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         sample_ms,
         bounds,
         proposal,
-        font_family: chosen_family,
+        font_family: chosen_variant
+            .as_ref()
+            .map(|variant| variant.family.clone()),
+        font_variant: chosen_variant,
         group_proposals,
         batch_results: Default::default(),
         overlaps,

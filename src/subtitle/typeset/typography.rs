@@ -12,14 +12,23 @@ pub struct Appearance {
 
 impl Appearance {
     pub(super) fn tags(&self) -> String {
+        self.tags_with_weight(true)
+    }
+
+    pub(super) fn tags_without_weight(&self) -> String {
+        self.tags_with_weight(false)
+    }
+
+    fn tags_with_weight(&self, include_weight: bool) -> String {
         let rgb = parse_rgb(&self.color_rgb).unwrap_or([255, 255, 255]);
+        let weight = if include_weight {
+            format!("\\b{}", u8::from(self.bold))
+        } else {
+            String::new()
+        };
         format!(
-            "\\1c&H{:02X}{:02X}{:02X}&\\b{}\\blur{:.1}",
-            rgb[2],
-            rgb[1],
-            rgb[0],
-            u8::from(self.bold),
-            self.blur
+            "\\1c&H{:02X}{:02X}{:02X}&{weight}\\blur{:.1}",
+            rgb[2], rgb[1], rgb[0], self.blur
         )
     }
 }

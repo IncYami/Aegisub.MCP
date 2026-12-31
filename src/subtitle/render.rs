@@ -36,7 +36,7 @@ pub(super) fn dimensions(video: &str) -> Result<(u32, u32)> {
             "json",
         ])
         .arg(local_file(video)?);
-    let bytes = run(command, 65536)?;
+    let (bytes, _) = run(command, 65536)?;
     let json: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|e| error(e.to_string()))?;
     let stream = &json["streams"][0];
@@ -68,7 +68,7 @@ pub(super) fn render(
     width: u32,
     height: u32,
 ) -> Result<RgbaImage> {
-    render_with_fonts(video, ass, time_ms, offset_ms, width, height, None)
+    render_with_fonts(video, ass, time_ms, offset_ms, (width, height), None, false).map(|p| p.0)
 }
 
 fn render_with_fonts(
@@ -76,10 +76,10 @@ fn render_with_fonts(
     ass: Option<&str>,
     time_ms: u64,
     offset_ms: i64,
-    width: u32,
-    height: u32,
+    (width, height): (u32, u32),
     fonts: Option<&tempfile::TempDir>,
-) -> Result<RgbaImage> {
+    trace: bool,
+) -> Result<(RgbaImage, Vec<u8>)> {
     validate_size(width, height)?;
     if video.is_none() && ass.is_none() {
         return Err(error("Supply video or ASS"));
@@ -89,7 +89,7 @@ fn render_with_fonts(
         "-nostdin",
         "-hide_banner",
         "-loglevel",
-        "error",
+        if trace { "info" } else { "error" },
         "-filter_threads",
         "1",
     ]);
@@ -151,11 +151,13 @@ fn render_with_fonts(
         "pipe:1",
     ]);
     let len = width as usize * height as usize * 4;
-    let bytes = run(command, len)?;
+    let (bytes, log) = run(command, len)?;
     if bytes.len() != len {
         return Err(error("No complete video frame at the requested time"));
     }
-    RgbaImage::from_raw(width, height, bytes).ok_or_else(|| error("Invalid RGBA frame"))
+    RgbaImage::from_raw(width, height, bytes)
+        .map(|img| (img, log))
+        .ok_or_else(|| error("Invalid RGBA frame"))
 }
 
 /// Holds a private, temporary font directory for a user-selected font collection.
@@ -212,6 +214,27 @@ impl LocalFonts {
         })
     }
 
+    /// Check the actual face reported for this isolated sign before scoring its pixels.
+    pub(super) fn render_verified(
+        &self,
+        ass: &str,
+        time_ms: u64,
+        width: u32,
+        height: u32,
+        variant: &super::font_collect::FontVariant,
+    ) -> Result<Option<RgbaImage>> {
+        let (image, log) = render_with_fonts(
+            None,
+            Some(ass),
+            time_ms,
+            0,
+            (width, height),
+            self.workspace.as_ref(),
+            true,
+        )?;
+        Ok(matches_face(&String::from_utf8_lossy(&log), &variant.postscript_name).then_some(image))
+    }
+
     pub(super) fn directory(&self) -> Option<std::path::PathBuf> {
         self.workspace
             .as_ref()
@@ -232,10 +255,11 @@ impl LocalFonts {
             ass,
             time_ms,
             offset,
-            width,
-            height,
+            (width, height),
             self.workspace.as_ref(),
+            false,
         )
+        .map(|p| p.0)
     }
 }
 
@@ -249,7 +273,36 @@ fn is_font(path: &Path) -> bool {
         })
 }
 
-fn run(mut command: Command, limit: usize) -> Result<Vec<u8>> {
+// libass reports "request -> file or face, index, PostScript name".
+// Fail closed if any glyph falls back, the log is incomplete, or the renderer is silent.
+fn matches_face(log: &str, expected: &str) -> bool {
+    let mut found = false;
+    for line in log.lines() {
+        if line.contains("Glyph 0x") && line.contains("not found") {
+            return false;
+        }
+        let Some((_, message)) = line.split_once("fontselect: ") else {
+            continue;
+        };
+        let Some((_, actual)) = message.rsplit_once(" -> ") else {
+            return false;
+        };
+        let Some((_, name)) = actual.rsplit_once(", ") else {
+            return false;
+        };
+        // libass first opens the style face before reading inline overrides.
+        if !found && !name.trim().eq_ignore_ascii_case(expected) {
+            continue;
+        }
+        if !name.trim().eq_ignore_ascii_case(expected) {
+            return false;
+        }
+        found = true;
+    }
+    found
+}
+
+fn run(mut command: Command, limit: usize) -> Result<(Vec<u8>, Vec<u8>)> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command
         .spawn()
@@ -272,7 +325,7 @@ fn run(mut command: Command, limit: usize) -> Result<Vec<u8>> {
     let err_thread = thread::spawn(move || {
         let mut bytes = Vec::new();
         stderr
-            .take(64 * 1024)
+            .take(256 * 1024 + 1)
             .read_to_end(&mut bytes)
             .map(|_| bytes)
     });
@@ -308,7 +361,10 @@ fn run(mut command: Command, limit: usize) -> Result<Vec<u8>> {
             String::from_utf8_lossy(&stderr).trim()
         )));
     }
-    Ok(bytes)
+    if stderr.len() > 256 * 1024 {
+        return Err(error("Media diagnostics exceed the size limit"));
+    }
+    Ok((bytes, stderr))
 }
 fn validate_size(width: u32, height: u32) -> Result<()> {
     if width == 0
@@ -326,7 +382,26 @@ fn validate_size(width: u32, height: u32) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_font, validate_size};
+    use super::{is_font, matches_face, validate_size};
+    #[test]
+    fn verify_postscript_name_and_reject_substitutions() {
+        let log = "[ass] fontselect: (Example Medium, 400, 0) -> fonts/a.ttf, 0, Example-Medium";
+        assert!(matches_face(log, "Example-Medium"));
+        assert!(matches_face(
+            &format!("fontselect: (Base, 400, 0) -> Base, 0, Base\n{log}"),
+            "Example-Medium"
+        ));
+        assert!(!matches_face(log, "Example-Regular"));
+        assert!(!matches_face("", "Example-Medium"));
+        assert!(!matches_face(
+            &format!("{log}\nfontselect: (Example, 400, 0) -> Other, 0, Other"),
+            "Example-Medium"
+        ));
+        assert!(!matches_face(
+            &format!("{log}\nGlyph 0xC7 not found"),
+            "Example-Medium"
+        ));
+    }
     #[test]
     fn validates_render_bounds() {
         assert!(validate_size(1920, 1080).is_ok());

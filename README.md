@@ -382,7 +382,11 @@ The server treats the supplied list as the complete selection. It does not read 
 
 - Supply 1 to 8 distinct families. Use family names without ASS tags or filenames.
 - Use installed faces or supply `fonts_dir`. The server checks the uppercase text against available glyphs.
-- Check `font_family` and the proposed `\fn`. Each named batch group uses one family. Independent items can use different families.
+- Pass each family once. The server compares upright faces with full glyph coverage and checks the PostScript name in the libass log.
+- Read `font_family` for the approved family. Read `font_variant` for `family`, `weight`, `ass_name`, `bold`, and `postscript_name`.
+- Keep the proposed `\fn` and `\b` together. A named Medium face can use `\b0`. Each group shares one variant.
+- For example, `"font_candidates": ["Shippori Mincho B1"]` can produce `{\fnShippori Mincho B1 Medium\b0}` for weight 500.
+- The server skips unverified or substituted faces. It does not generate arbitrary instances of variable fonts.
 - If no candidate covers the text, the request fails. Omit the list to preserve the style family.
 - Verify the result with the same fonts. Visual similarity estimates the appearance. It cannot identify a source font.
 

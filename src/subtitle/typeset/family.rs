@@ -5,6 +5,7 @@ use crate::subtitle::font_collect;
 struct InkFeatures {
     density: f64,
     edge_ratio: f64,
+    ink_height: f64,
     horizontal_ratio: f64,
     vertical_ratio: f64,
 }
@@ -36,6 +37,10 @@ fn ink_features(mask: &[bool], width: usize, height: usize) -> Option<InkFeature
     for y in top..=bottom {
         for x in left..=right {
             let here = mask[y * width + x];
+            if here {
+                horizontal += usize::from(x == left) + usize::from(x == right);
+                vertical += usize::from(y == top) + usize::from(y == bottom);
+            }
             if x < right && here != mask[y * width + x + 1] {
                 horizontal += 1;
             }
@@ -48,7 +53,8 @@ fn ink_features(mask: &[bool], width: usize, height: usize) -> Option<InkFeature
     let perimeter_edges = (horizontal + vertical).max(1) as f64;
     Some(InkFeatures {
         density: ink as f64 / area,
-        edge_ratio: perimeter_edges / ink as f64,
+        edge_ratio: perimeter_edges / ink as f64 * h as f64,
+        ink_height: h as f64,
         horizontal_ratio: horizontal as f64 / perimeter_edges,
         vertical_ratio: vertical as f64 / perimeter_edges,
     })
@@ -93,33 +99,43 @@ fn reference_features(
     }
     border.sort_unstable();
     let background = border[border.len() / 2] as i32;
-    let mut mask = vec![false; w * h];
+    // Compare both masks at half coverage, independent of source contrast.
+    let mut contrast = Vec::with_capacity(w * h);
     for y in 0..h {
         for x in 0..w {
-            mask[y * w + x] = (gray(x, y) as i32 - background).abs() >= 32;
+            contrast.push((gray(x, y) as i32 - background).unsigned_abs() as u8);
         }
     }
+    let peak = *contrast.iter().max()?;
+    if peak < 32 {
+        return None;
+    }
+    let mask = contrast
+        .into_iter()
+        .map(|v| v >= peak.div_ceil(2))
+        .collect::<Vec<_>>();
     ink_features(&mask, w, h)
 }
 
 fn rendered_features(image: &image::RgbaImage) -> Option<InkFeatures> {
-    let mask = image.pixels().map(|p| p.0[3] >= 64).collect::<Vec<_>>();
+    let mask = image.pixels().map(|p| p.0[3] >= 128).collect::<Vec<_>>();
     ink_features(&mask, image.width() as usize, image.height() as usize)
 }
 
 fn visual_distance(a: InkFeatures, b: InkFeatures) -> f64 {
     (a.density - b.density).abs()
-        + (a.edge_ratio - b.edge_ratio).abs() * 0.35
+        + (a.edge_ratio - b.edge_ratio).abs() / a.edge_ratio.max(b.edge_ratio) * 0.2
         + (a.horizontal_ratio - b.horizontal_ratio).abs() * 0.2
         + (a.vertical_ratio - b.vertical_ratio).abs() * 0.2
 }
 
-pub(super) fn choose_font_family(
+pub(super) fn choose_variant(
     scene: &pipeline::Scene<'_>,
     candidates: &[String],
+    args: &TypesettingArgs,
     members: &[(usize, TargetRect)],
     frame: &image::RgbaImage,
-) -> Result<String> {
+) -> Result<font_collect::FontVariant> {
     let (doc, lines, fonts, size, sample_ms) = (
         scene.doc,
         scene.lines,
@@ -132,7 +148,7 @@ pub(super) fn choose_font_family(
         .map(|(id, _)| uppercase_visible_text(&doc.events[id - 1].raw_text))
         .collect::<Vec<_>>()
         .join(" ");
-    let allowed = font_collect::eligible_families(candidates, fonts.directory().as_deref(), &text)
+    let allowed = font_collect::eligible_variants(candidates, fonts.directory().as_deref(), &text)
         .map_err(error)?;
     let samples: Vec<_> = members
         .iter()
@@ -143,8 +159,18 @@ pub(super) fn choose_font_family(
     if samples.is_empty() {
         return Err(error("Cannot measure ink in the source region"));
     }
-    let mut best: Option<(f64, String)> = None;
-    for family in allowed {
+    let mut best: Option<(f64, font_collect::FontVariant)> = None;
+    // Bound work if a family has many installed faces, while keeping a fair
+    // shortlist for every approved family.
+    let mut per_family = std::collections::HashMap::<String, usize>::new();
+
+    for variant in allowed {
+        let count = per_family.entry(variant.family.to_lowercase()).or_default();
+        if *count >= 9 {
+            continue;
+        }
+        *count += 1;
+
         let mut total = 0.0;
         let mut measured = 0;
         for &(id, target, source) in &samples {
@@ -153,17 +179,20 @@ pub(super) fn choose_font_family(
                 target,
                 TypesettingMode::Create,
             )?;
-            let font_size = (target.height / 2).max(8);
-            let raw = format!("{prefix}\\fn{family}{tag}{font_size}{suffix}");
-            let rendered = fonts.render(
-                None,
-                Some(&isolated(doc, lines, id, &raw)),
+            let playres_ink_height = source.ink_height * size.1 as f64 / frame.height() as f64;
+            let font_size = ((playres_ink_height * 1.35).round() as u32)
+                .max(args.min_font_size.unwrap_or(8))
+                .min(args.max_font_size.unwrap_or(512))
+                .clamp(1, 1024);
+            let raw = format!("{prefix}{}{}{}{}", variant.tags(), tag, font_size, suffix);
+            let rendered = fonts.render_verified(
+                &isolated(doc, lines, id, &raw),
                 sample_ms,
-                0,
                 size.0,
                 size.1,
+                &variant,
             )?;
-            if let Some(features) = rendered_features(&rendered) {
+            if let Some(features) = rendered.as_ref().and_then(rendered_features) {
                 total += visual_distance(source, features);
                 measured += 1;
             }
@@ -173,16 +202,30 @@ pub(super) fn choose_font_family(
         }
         let distance = total / measured as f64;
         if best.as_ref().is_none_or(|(score, _)| distance < *score) {
-            best = Some((distance, family));
+            best = Some((distance, variant));
         }
     }
-    best.map(|(_, family)| family)
-        .ok_or_else(|| error("No candidate font rendered visible text"))
+    best.map(|(_, variant)| variant)
+        .ok_or_else(|| error("No approved font variant rendered visible text"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn edge_ratio_is_normalized_by_ink_height() {
+        let small = ink_features(&[true, false, true, false], 2, 2).unwrap();
+        let large = ink_features(
+            &[
+                true, true, false, false, true, true, false, false, true, true, false, false, true,
+                true, false, false,
+            ],
+            4,
+            4,
+        )
+        .unwrap();
+        assert!((small.edge_ratio - large.edge_ratio).abs() < f64::EPSILON);
+    }
     #[test]
     fn ink_features_compare_shape_metrics_without_matching_glyphs() {
         let compact = ink_features(

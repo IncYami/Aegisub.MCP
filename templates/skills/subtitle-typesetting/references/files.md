@@ -79,7 +79,9 @@ For example, set `"font_candidates": ["Lato", "Tinos", "Teko"]` for printed labe
 Use 1 to 8 distinct families. Put the preferred family first for ties.
 Use `fonts_dir` to supply local files. Do not use a directory listing as the candidate list.
 
-Check `font_family` and the proposed `\fn` before applying the plan.
+Check `font_family` and `font_variant` before applying the plan. Use `font_variant.weight` for the actual weight.
+Keep the proposed `\fn` and `\b` together. The ASS name can include a weight suffix.
+If verification fails, check the available files and the libass log. Do not substitute a different family.
 For Mincho lettering, follow the [Shippori Mincho B1 weight guide](../../subtitle-technical/references/fonts.md#shippori-mincho-b1-weights).
 Verify accented letters, stroke weight, and spacing in the composite.
 If no approved family covers the text, obtain a suitable approved face or ask for a list change.
@@ -126,7 +128,7 @@ Set the top-level `event_id` to the first item. For each item, supply these fiel
 - Use `event_id` for the ASS event. Use one confirmed `region_id` or a source rectangle in `mask_target`.
 - Omit `target` to expand the lettering into clear space at the sampled times. The source mask stays separate.
 - To limit placement, supply an explicit `target` in PlayRes units. Check the returned rectangle against nearby artwork.
-- Check `appearance` for the estimated ink color, bold setting, and blur. Without `font_candidates`, the server keeps the style's font family.
+- Check `appearance` for the estimated ink color, bold setting, and blur. A verified `font_variant` takes priority over the bold estimate. Without `font_candidates`, the server keeps the style's font family.
 - To preserve the style's color, weight, and blur, set `match_typography: false` on that item.
 - To share a font size, give up to eight labels the same `group` name. Omit the name for independent titles.
 
