@@ -129,8 +129,9 @@ pub(super) fn complementary_targets(
             width,
             height,
         };
-        if let Some(detail) = detail_score(frame, size, &area) {
-            ranked.push((cost + detail, area));
+        let (variance, edge) = detail(frame, size, &area);
+        if variance <= 45 * 45 && edge <= 25 {
+            ranked.push((cost + variance.isqrt() / 2 + edge, area));
         }
     };
     for (y, cost) in [
@@ -164,8 +165,100 @@ pub(super) fn complementary_targets(
     ranked.into_iter().map(|(_, area)| area).collect()
 }
 
+/// Find centered subtitle areas with a simple or horizontally banded background.
+pub(super) fn adaptive_targets(
+    frame: &image::RgbaImage,
+    size: (u32, u32),
+    source: &TargetRect,
+) -> Vec<TargetRect> {
+    let (w, h) = size;
+    if w < 32 || h < 24 || frame.width() == 0 || frame.height() == 0 {
+        return vec![];
+    }
+    let gap = (h / 100).max(3).min(w / 8);
+    let height = (source.height / 2).clamp((h / 30).max(14), (h / 18).max(18));
+    let width = if source.height < h / 10 {
+        (source.width + source.height.min(w / 10) * 2).clamp(w / 5, w - gap * 2)
+    } else {
+        (source.width * 9 / 10).clamp(w / 5, w - gap * 2)
+    };
+    let x = (source.x + source.width / 2)
+        .saturating_sub(width / 2)
+        .clamp(gap, w - gap - width);
+    let mut result = Vec::new();
+    let mut consider = |y: u32, edge: bool| {
+        if y + height + gap > h || y < gap {
+            return;
+        }
+        let area = TargetRect {
+            x,
+            y,
+            width,
+            height,
+        };
+        if overlaps(&area, source) {
+            return;
+        }
+        let accepted = if edge {
+            decorative_band(frame, size, &area)
+        } else {
+            // Broad strokes can have high variance without dense edges.
+            let (_, edge_density) = detail(frame, size, &area);
+            edge_density <= 50
+        };
+        if accepted && !result.contains(&area) {
+            result.push(area);
+        }
+    };
+    // Keep this order: below and above the source, then the stable frame edges.
+    consider(
+        source.y.saturating_add(source.height).saturating_add(gap),
+        false,
+    );
+    consider(source.y.saturating_sub(height.saturating_add(gap)), false);
+    consider(gap, true);
+    consider(h.saturating_sub(height + gap), true);
+    result
+}
+
+fn overlaps(a: &TargetRect, b: &TargetRect) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+// Accept a clear horizontal strip at a frame edge, including pale and dark designs.
+fn decorative_band(frame: &image::RgbaImage, size: (u32, u32), area: &TargetRect) -> bool {
+    let mut row_luma = [0i32; 8];
+    let mut row_spread = 0i32;
+    for (j, value) in row_luma.iter_mut().enumerate() {
+        let y = (area.y as u64 * 16 + (2 * j as u64 + 1) * area.height as u64)
+            * frame.height() as u64
+            / (16 * size.1 as u64);
+        let mut samples = [0i32; 9];
+        for (i, sample) in samples.iter_mut().enumerate() {
+            let x = (area.x as u64 * 18 + (2 * i as u64 + 1) * area.width as u64)
+                * frame.width() as u64
+                / (18 * size.0 as u64);
+            let [r, g, b, alpha] = frame.get_pixel(x as u32, y as u32).0;
+            *sample = (3 * i32::from(r) + 6 * i32::from(g) + i32::from(b)) / 10;
+            if alpha < 240 {
+                return false;
+            }
+        }
+        let lo = *samples.iter().min().unwrap();
+        let hi = *samples.iter().max().unwrap();
+        row_spread = row_spread.max(hi - lo);
+        *value = samples.iter().sum::<i32>() / samples.len() as i32;
+    }
+    let vertical = row_luma
+        .windows(2)
+        .map(|pair| (pair[0] - pair[1]).abs())
+        .max()
+        .unwrap_or(0);
+    row_spread <= 46 && vertical <= 48
+}
+
 // Sample a bounded grid in video coordinates. Reject busy areas before font fitting.
-fn detail_score(frame: &image::RgbaImage, size: (u32, u32), area: &TargetRect) -> Option<u32> {
+fn detail(frame: &image::RgbaImage, size: (u32, u32), area: &TargetRect) -> (u32, u32) {
     let mut sum = 0i64;
     let mut squares = 0i64;
     let mut edges = 0i64;
@@ -194,39 +287,7 @@ fn detail_score(frame: &image::RgbaImage, size: (u32, u32), area: &TargetRect) -
     let n = 32 * 12;
     let variance = (squares * n - sum * sum) / (n * n);
     let edge = edges / (2 * n - 32 - 12);
-    (variance <= 45 * 45 && edge <= 25).then_some((variance.isqrt() / 2 + edge) as u32)
-}
-
-/// Choose one ink color that stays visible at all sampled times.
-pub(super) fn contrast_ink<'a>(
-    frames: impl Iterator<Item = &'a image::RgbaImage>,
-    size: (u32, u32),
-    area: &TargetRect,
-) -> Option<&'static str> {
-    let mut dark = true;
-    let mut light = true;
-    for frame in frames {
-        let mut luma = 0;
-        for i in 0..9 {
-            for j in 0..3 {
-                let x = (area.x * 18 + area.width * (2 * i + 1)) as u64 * frame.width() as u64
-                    / (18 * size.0 as u64);
-                let y = (area.y * 6 + area.height * (2 * j + 1)) as u64 * frame.height() as u64
-                    / (6 * size.1 as u64);
-                let [r, g, b, _] = frame.get_pixel(x as u32, y as u32).0;
-                luma += 3 * u32::from(r) + 6 * u32::from(g) + u32::from(b);
-            }
-        }
-        dark &= luma >= 270 * 116;
-        light &= luma <= 270 * 132;
-    }
-    if dark {
-        Some("#181512")
-    } else if light {
-        Some("#FAF8F4")
-    } else {
-        None
-    }
+    (variance as u32, edge as u32)
 }
 
 #[cfg(test)]
@@ -241,6 +302,51 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn adaptive_boxes_are_centered_and_ranked_by_location() {
+        let frame = RgbaImage::from_pixel(1920, 1080, Rgba([210, 210, 210, 255]));
+        let source = rect(175, 400, 584, 248);
+        let got = adaptive_targets(&frame, (1920, 1080), &source);
+        assert_eq!(got.len(), 4);
+        assert_eq!(got[0].x + got[0].width / 2, 467);
+        assert_eq!(got[0].width, 525);
+        assert_eq!(got[0].y, source.y + source.height + 10);
+        assert!(got[1].y + got[1].height + 10 <= source.y);
+        assert_eq!(got[2].y, 10);
+        assert_eq!(got[3].y + got[3].height, 1070);
+    }
+
+    #[test]
+    fn adaptive_low_title_boxes_keep_the_complementary_width() {
+        let frame = RgbaImage::from_pixel(1920, 1080, Rgba([210, 210, 210, 255]));
+        for source in [rect(770, 200, 380, 67), rect(575, 200, 770, 72)] {
+            let got = adaptive_targets(&frame, (1920, 1080), &source);
+            assert_eq!(got[0].width, source.width + source.height * 2);
+            assert_eq!(got[0].x + got[0].width / 2, 960);
+        }
+    }
+
+    #[test]
+    fn adaptive_rejects_noisy_edges_but_accepts_a_clear_decorative_band() {
+        let mut frame = RgbaImage::from_pixel(640, 360, Rgba([200, 200, 200, 255]));
+        for y in 0..360 {
+            for x in 0..640 {
+                let noise = ((x * 37 + y * 71 + x * y * 3) % 256) as u8;
+                frame.put_pixel(x, y, Rgba([noise, noise, noise, 255]));
+            }
+        }
+        assert!(adaptive_targets(&frame, (640, 360), &rect(250, 150, 140, 40)).is_empty());
+
+        for y in 0..80 {
+            let value = (100 + y * 2) as u8;
+            for x in 0..640 {
+                frame.put_pixel(x, y, Rgba([value, value, value, 255]));
+            }
+        }
+        let got = adaptive_targets(&frame, (640, 360), &rect(250, 150, 140, 40));
+        assert!(got.iter().any(|area| area.y == 3));
     }
 
     #[test]

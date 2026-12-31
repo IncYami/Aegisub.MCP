@@ -588,7 +588,7 @@ impl SubtitleServer {
     }
 
     #[tool(
-        description = "Measure an ASS sign. To keep original lettering visible, use create with video_path and complementary=true. Identify the original with region_id or target. For 1 to 16 simultaneous static signs, use batch with video_path and either complementary or generate_mask. Map each event to region_id or mask_target. Omit item target for complementary placement or automatic expansion around masks. Use group for a shared size. Check appearance or set match_typography false to skip color, bold and blur estimates. Put event_id first. Read batch_results by event ID. In create mode, use group_targets for 2 to 8 labels with one font size. Put event_id first. Check group_proposals by ASS event ID. Optionally pass 1 to 8 approved font_candidates in create mode with video_path to choose a visually similar local or installed font variant. One variant is selected per group. Results report the approved base family in font_family and the verified face in font_variant. Use the same fonts_dir as render_frames. Check collisions only between signs. Use sign_styles for additional sign styles and collision_padding for spacing. Keep dialogue in previews. Exclude only intentional layers with allow_overlap_ids. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Check detection.rows for candidate IDs in spatial order. Select one region_id for fitting or pass region_ids with inspect and generate_mask for static masks. Create and adapt fit uppercase visible lettering. Set generate_mask with video_path to check a flat background and propose a separate ASS drawing. Verify refined static mask bounds near rules and adjacent text. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
+        description = "Measure an ASS sign. To keep original lettering visible, use create with video_path and complementary=true. Identify the original with region_id or target. Prefer centered placement below the original. Check adaptive outlines over artwork and alternate positions above or in decorative bands. For 1 to 16 simultaneous static signs, use batch with video_path and either complementary or generate_mask. Map each event to region_id or mask_target. Omit item target for complementary placement or automatic expansion around masks. Use group for a shared size. Check appearance or set match_typography false to skip color, bold and blur estimates. Put event_id first. Read batch_results by event ID. In create mode, use group_targets for 2 to 8 labels with one font size. Put event_id first. Check group_proposals by ASS event ID. Optionally pass 1 to 8 approved font_candidates in create mode with video_path to choose a visually similar local or installed font variant. One variant is selected per group. Results report the approved base family in font_family and the verified face in font_variant. Use the same fonts_dir as render_frames. Check collisions only between signs. Use sign_styles for additional sign styles and collision_padding for spacing. Keep dialogue in previews. Exclude only intentional layers with allow_overlap_ids. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Check detection.rows for candidate IDs in spatial order. Select one region_id for fitting or pass region_ids with inspect and generate_mask for static masks. Create and adapt fit uppercase visible lettering. Set generate_mask with video_path to check a flat background and propose a separate ASS drawing. Verify refined static mask bounds near rules and adjacent text. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
     )]
     fn analyze_typesetting(
         &self,
@@ -1514,7 +1514,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let video = dir.path().join("card.mkv");
         let file = dir.path().join("labels.ass");
-        let filter = "color=white:size=480x270:rate=25:duration=1,drawbox=x=80:y=90:w=60:h=24:color=black:t=fill,drawbox=x=340:y=90:w=60:h=24:color=black:t=fill";
+        let filter = "color=white:size=480x270:rate=25:duration=1,drawbox=x=80:y=90:w=60:h=24:color=black:t=fill,drawbox=x=340:y=90:w=60:h=24:color=black:t=fill,drawbox=x=110:y=126:w=34:h=36:color=black:t=fill";
         assert!(
             Command::new("ffmpeg")
                 .args(["-v", "error", "-f", "lavfi", "-i", filter, "-c:v", "ffv1"])
@@ -1590,6 +1590,21 @@ mod tests {
         ]}));
         assert_eq!(plan["fits"], true, "{plan}");
         let labels = &plan["batch_results"];
+        let day = &labels["1"];
+        assert_eq!(day["appearance"]["outline_rgb"], "#FAF8F4", "{day}");
+        assert!(
+            day["proposal"]["raw_text"]
+                .as_str()
+                .unwrap()
+                .contains(r"\3c&HF4F8FA&")
+        );
+        assert!(labels["2"]["appearance"].get("outline_rgb").is_none());
+        assert_eq!(day["target"]["y"], labels["2"]["target"]["y"]);
+        assert!(day["target"]["y"].as_u64().unwrap() >= 124);
+        assert_eq!(
+            day["target"]["x"].as_u64().unwrap() + day["target"]["width"].as_u64().unwrap() / 2,
+            110
+        );
         assert_eq!(
             labels["1"]["proposal"]["font_size"],
             labels["2"]["proposal"]["font_size"]

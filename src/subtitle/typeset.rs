@@ -385,7 +385,7 @@ fn fit_group(
                 .get(&id)
                 .map(|appearance| {
                     if args.complementary {
-                        format!("\\bord0\\shad0{}", appearance.tags_without_weight())
+                        appearance.complementary_tags(font_size)
                     } else if font_variant.is_some() {
                         appearance.tags_without_weight()
                     } else {

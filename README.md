@@ -459,6 +459,9 @@ For example, add these fields to a request with the ASS path, revision, and even
 For a batch, use `region_id` or `mask_target` for each source. Omit the item `target`.
 Do not combine complementary placement with masks or motion tracking.
 Compare `source_target` with the proposed `target` and rendered `bounds`. Check each entry in `batch_results` for a batch.
+The server prefers centered text below the original. It can add a contrasting outline across light and dark artwork.
+If necessary, it checks above the original, horizontal edge bands, and other nearby areas.
+For a batch, check `appearance.outline_rgb` and the proposed ASS tags. Set `match_typography: false` to keep the style.
 The server proposes text only. Preview the composite before applying it.
 See the [placement workflow](templates/skills/subtitle-typesetting/references/files.md#place-text-near-the-original).
 

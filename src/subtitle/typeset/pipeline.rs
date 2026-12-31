@@ -223,9 +223,14 @@ impl Scene<'_> {
         if args.complementary {
             let mut occupied: Vec<PixelRect> = reserved.iter().map(|(_, b)| b.clone()).collect();
             for ((item, member), source) in items.iter().zip(&mut members).zip(&sources) {
-                let mut candidates = expansion::complementary_targets(&frame, self.size, source);
+                let nearby = |image: &image::RgbaImage| {
+                    let mut areas = expansion::adaptive_targets(image, self.size, source);
+                    areas.extend(expansion::complementary_targets(image, self.size, source));
+                    areas
+                };
+                let mut candidates = nearby(&frame);
                 for sample in cache.values() {
-                    let clear = expansion::complementary_targets(sample, self.size, source);
+                    let clear = nearby(sample);
                     candidates.retain(|area| clear.contains(area));
                 }
                 let mut selected = None;
@@ -238,21 +243,14 @@ impl Scene<'_> {
                     {
                         continue;
                     }
-                    let Some(ink) = expansion::contrast_ink(
-                        std::iter::once(&frame).chain(cache.values()),
-                        self.size,
-                        &area,
-                    ) else {
-                        continue;
-                    };
                     if item.match_typography.unwrap_or(true) {
                         appearances.insert(
                             item.event_id,
-                            typography::Appearance {
-                                color_rgb: ink.into(),
-                                bold: false,
-                                blur: 0.4,
-                            },
+                            typography::complementary(
+                                std::iter::once(&frame).chain(cache.values()),
+                                self.size,
+                                &area,
+                            ),
                         );
                     }
                     occupied.push(b);

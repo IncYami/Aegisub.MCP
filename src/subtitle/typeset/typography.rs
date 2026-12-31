@@ -6,11 +6,26 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Appearance {
     pub color_rgb: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outline_rgb: Option<String>,
     pub bold: bool,
     pub blur: f32,
 }
 
 impl Appearance {
+    pub(super) fn complementary_tags(&self, font_size: u32) -> String {
+        let ink = self.tags_without_weight();
+        if let Some(rgb) = self.outline_rgb.as_deref().and_then(parse_rgb) {
+            let width = (font_size as f32 / 30.0).clamp(0.6, 5.0);
+            format!(
+                r"\bord{width:.1}\3c&H{:02X}{:02X}{:02X}&\3a&H00&\shad0{ink}",
+                rgb[2], rgb[1], rgb[0]
+            )
+        } else {
+            format!(r"\bord0\shad0{ink}")
+        }
+    }
+
     pub(super) fn tags(&self) -> String {
         self.tags_with_weight(true)
     }
@@ -30,6 +45,52 @@ impl Appearance {
             "\\1c&H{:02X}{:02X}{:02X}&{weight}\\blur{:.1}",
             rgb[2], rgb[1], rgb[0], self.blur
         )
+    }
+}
+
+/// Choose one ink for the full interval. A local loss of contrast can be
+/// hidden by the average luminance of a painting, so check both tails.
+pub(super) fn complementary<'a>(
+    frames: impl Iterator<Item = &'a RgbaImage>,
+    size: (u32, u32),
+    area: &TargetRect,
+) -> Appearance {
+    const DARK: &str = "#181512";
+    const LIGHT: &str = "#FAF8F4";
+    let mut worst_dark = 0;
+    let mut worst_light = 0;
+    let mut balance = 0i32;
+    for frame in frames {
+        let mut dark = 0;
+        let mut light = 0;
+        for j in 0..12 {
+            for i in 0..32 {
+                let x = u64::from(area.x * 64 + area.width * (2 * i + 1))
+                    * u64::from(frame.width())
+                    / u64::from(size.0 * 64);
+                let y = u64::from(area.y * 24 + area.height * (2 * j + 1))
+                    * u64::from(frame.height())
+                    / u64::from(size.1 * 24);
+                let [r, g, b, _] = frame.get_pixel(x as u32, y as u32).0;
+                let luma = (3 * i32::from(r) + 6 * i32::from(g) + i32::from(b)) / 10;
+                dark += i32::from(luma < 108);
+                light += i32::from(luma > 144);
+                balance += luma - 124;
+            }
+        }
+        worst_dark = worst_dark.max(dark);
+        worst_light = worst_light.max(light);
+    }
+    let (ink, outline, weak) = if balance >= 0 {
+        (DARK, LIGHT, worst_dark)
+    } else {
+        (LIGHT, DARK, worst_light)
+    };
+    Appearance {
+        color_rgb: ink.into(),
+        outline_rgb: (weak * 20 >= 32 * 12).then(|| outline.into()),
+        bold: false,
+        blur: 0.4,
     }
 }
 
@@ -142,6 +203,7 @@ pub(super) fn estimate(
     Some(Appearance {
         color_rgb: format!("#{:02X}{:02X}{:02X}", color[0], color[1], color[2]),
         bold,
+        outline_rgb: None,
         blur,
     })
 }
@@ -236,6 +298,38 @@ mod tests {
     }
 
     #[test]
+    fn complementary_ink_accounts_for_every_sample_and_scales_the_outline() {
+        let paper = RgbaImage::from_pixel(120, 80, Rgba([220, 210, 205, 255]));
+        let border = RgbaImage::from_pixel(120, 80, Rgba([40, 25, 12, 255]));
+        let style =
+            |samples: Vec<&RgbaImage>| complementary(samples.into_iter(), (120, 80), &target());
+        let plain = style(vec![&paper]);
+        assert_eq!(plain.color_rgb, "#181512");
+        assert!(plain.complementary_tags(60).contains(r"\bord0\shad0"));
+        let dark = style(vec![&border]);
+        assert_eq!(dark.color_rgb, "#FAF8F4");
+        assert!(dark.outline_rgb.is_none());
+        let mut scene = paper.clone();
+        for y in 20..60 {
+            for x in 60..85 {
+                scene.put_pixel(x, y, Rgba([10, 10, 10, 255]));
+            }
+        }
+        let mixed = style(vec![&paper, &paper, &scene]);
+        assert_eq!(mixed.color_rgb, plain.color_rgb);
+        assert!(
+            mixed
+                .complementary_tags(60)
+                .contains(r"\bord2.0\3c&HF4F8FA&\3a&H00&")
+        );
+        assert!(mixed.complementary_tags(30).contains(r"\bord1.0"));
+        assert_eq!(
+            style(vec![&border, &border, &paper]).outline_rgb.as_deref(),
+            Some("#181512")
+        );
+    }
+
+    #[test]
     fn harmonizes_similar_labels_without_recoloring_distinct_ink() {
         let mut styles = std::collections::BTreeMap::new();
         for (id, rgb) in [
@@ -248,6 +342,7 @@ mod tests {
                 id,
                 Appearance {
                     color_rgb: rgb.into(),
+                    outline_rgb: None,
                     bold: id != 1,
                     blur: id as f32 / 5.0,
                 },

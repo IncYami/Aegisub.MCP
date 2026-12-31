@@ -43,7 +43,10 @@ Use this option for static signs when the original must stay visible. Prefer it 
 4. For simultaneous signs, use `batch`. Give each item an `event_id` and either `region_id` or `mask_target`.
    Here, `mask_target` identifies the original lettering. The server does not draw a mask.
    Omit item `target`. Put the primary event first. Use the same `group` for labels that need one size.
-5. Check the proposed `target` and rendered `bounds` against the original. For a batch, read `batch_results` by event ID.
+5. Check the proposed `target` and rendered `bounds` against the original.
+   The server prefers a centered label below the original. It can add a contrasting outline over mixed backgrounds.
+   If necessary, it checks the area above, horizontal bands near the frame edges, and other nearby positions.
+   Keep the proposed outline tags together. Check the lettering at playback size. For a batch, read `batch_results` by event ID.
 6. Preview entry, midpoint, and exit. Check contrast, nearby artwork, and the connection between each label and its original.
    If no position works, check the source rectangles or select a free area manually with normal `create` mode.
 
