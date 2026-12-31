@@ -63,6 +63,30 @@ impl Scene<'_> {
         items: &[BatchItem],
     ) -> Result<TypesettingResult> {
         let groups = batch::validate(args, items, self.size)?;
+        let event_intervals = items
+            .iter()
+            .map(|item| {
+                let event = self
+                    .doc
+                    .events
+                    .get(item.event_id.saturating_sub(1))
+                    .filter(|event| event.id == item.event_id)
+                    .ok_or_else(|| error("Batch item references an unknown event ID"))?;
+                Ok((
+                    crate::subtitle::frames::ms(&event.start)?,
+                    crate::subtitle::frames::ms(&event.end)?,
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let shared_interval =
+            batch::shared_intervals(&[(0..items.len()).collect::<Vec<_>>()], &event_intervals)?;
+        let (shared_start, shared_end) = shared_interval[0];
+        let sample_ms = self.sample_ms.clamp(shared_start, shared_end - 1);
+        if sample_ms != self.sample_ms && items.iter().any(|item| item.region_id.is_some()) {
+            return Err(error(
+                "The primary sample is outside the shared interval. Use source rectangles or select another primary event.",
+            ));
+        }
         let mut references = BTreeMap::new();
         for item in items {
             if let Some(id) = item.reference_id {
@@ -77,13 +101,10 @@ impl Scene<'_> {
             .as_deref()
             .ok_or_else(|| error("Supply video_path for batch analysis"))?;
         let (detection, frame) = if items.iter().any(|i| i.region_id.is_some()) {
-            let (d, f) = detection::detect(video, self.sample_ms, args.offset_ms, self.size, None)?;
+            let (d, f) = detection::detect(video, sample_ms, args.offset_ms, self.size, None)?;
             (Some(d), f)
         } else {
-            (
-                None,
-                detection::sample(video, self.sample_ms, args.offset_ms)?.1,
-            )
+            (None, detection::sample(video, sample_ms, args.offset_ms)?.1)
         };
         let mut members = Vec::new();
         let mut sources = Vec::new();
@@ -117,6 +138,7 @@ impl Scene<'_> {
             &members,
             self.size,
             self.interval,
+            false,
         )?;
         let mut masks = BTreeMap::new();
         let mut cache = BTreeMap::new();
@@ -125,10 +147,19 @@ impl Scene<'_> {
         let mut warnings = Vec::new();
         let mut sources: Vec<TargetRect> = sources.into_iter().cloned().collect();
         if args.complementary {
-            let (start, end) = self.interval;
+            let start = event_intervals
+                .iter()
+                .map(|interval| interval.0)
+                .min()
+                .unwrap();
+            let end = event_intervals
+                .iter()
+                .map(|interval| interval.1)
+                .max()
+                .unwrap();
             let inset = 50.min((end - start) / 12);
             for time in [start + inset, end - 1 - inset] {
-                if time != self.sample_ms
+                if time != sample_ms
                     && let std::collections::btree_map::Entry::Vacant(slot) = cache.entry(time)
                 {
                     slot.insert(detection::sample(video, time, args.offset_ms)?.1);
@@ -141,14 +172,16 @@ impl Scene<'_> {
                     .map(|(item, s)| (item.event_id, pixels(s))),
             );
         } else {
-            for ((member, item), source) in members.iter_mut().zip(items).zip(&sources) {
+            for (index, ((member, item), source)) in
+                members.iter_mut().zip(items).zip(&sources).enumerate()
+            {
                 let id = item.event_id;
                 let request = mask_plan::Request {
                     video,
                     offset: args.offset_ms,
                     size: self.size,
-                    interval: self.interval,
-                    anchor: self.sample_ms,
+                    interval: event_intervals[index],
+                    anchor: sample_ms,
                     source,
                     motion: None,
                 };
@@ -219,16 +252,28 @@ impl Scene<'_> {
         }
         let draw = |id, raw: &str, time| self.draw_sign(id, raw, time, None);
         let mut allowed = args.allow_overlap_ids.clone();
-        allowed.extend(items.iter().skip(1).map(|i| i.event_id));
-        let obstacles = collision::sample(
-            self.doc,
-            args.event_id,
-            self.interval,
-            &allowed,
-            &args.sign_styles,
-            false,
-            &draw,
-        )?;
+        allowed.extend(items.iter().map(|i| i.event_id));
+        let mut obstacles = BTreeMap::new();
+        for (index, item) in items.iter().enumerate() {
+            let event_interval = event_intervals[index];
+            let allowed_for_item = allowed
+                .iter()
+                .copied()
+                .filter(|&id| id != item.event_id)
+                .collect::<Vec<_>>();
+            obstacles.insert(
+                item.event_id,
+                collision::sample(
+                    self.doc,
+                    item.event_id,
+                    event_interval,
+                    &allowed_for_item,
+                    &args.sign_styles,
+                    false,
+                    &draw,
+                )?,
+            );
+        }
         if args.complementary {
             let mut occupied: Vec<PixelRect> = reserved.iter().map(|(_, b)| b.clone()).collect();
             for ((item, member), source) in items.iter().zip(&mut members).zip(&sources) {
@@ -257,7 +302,8 @@ impl Scene<'_> {
                     if occupied
                         .iter()
                         .any(|r| collision::intersects(r, &b, args.collision_padding))
-                        || !collision::hits(&b, &obstacles, args.collision_padding).is_empty()
+                        || !collision::hits(&b, &obstacles[&item.event_id], args.collision_padding)
+                            .is_empty()
                     {
                         continue;
                     }
@@ -284,7 +330,7 @@ impl Scene<'_> {
             }
         } else {
             for (id, rect) in &reserved {
-                let hits = collision::hits(rect, &obstacles, 0);
+                let hits = collision::hits(rect, &obstacles[id], 0);
                 if !hits.is_empty() {
                     return Err(error(format!(
                         "Mask for event {id} overlaps signs {hits:?}"
@@ -328,7 +374,7 @@ impl Scene<'_> {
                 None
             };
             let blocked = |id, b: &PixelRect| {
-                !collision::hits(b, &obstacles, args.collision_padding).is_empty()
+                !collision::hits(b, &obstacles[&id], args.collision_padding).is_empty()
                     || reserved.iter().any(|(other, mask)| {
                         (args.complementary || *other != id) && collision::intersects(mask, b, 0)
                     })
@@ -406,7 +452,7 @@ impl Scene<'_> {
             target: Some(primary.target.clone()),
             source_target: primary.source_target.clone(),
             bounds: Some(primary.bounds.clone()),
-            sample_ms: self.sample_ms,
+            sample_ms,
             fits: true,
             clipping_risk: false,
             overlaps: vec![],
@@ -470,13 +516,21 @@ mod tests {
             style,
             &format!("{style}\n{}", style.replace("Default,", "SIGN,")),
         );
-        for (style, text) in [
+        for (index, (style, text)) in [
             ("SIGN", "go"),
             ("SIGN", "north"),
             ("Default", r"{\an5\pos(60,80)}Voice"),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (start, end) = if index == 1 {
+                ("0:00:00.01", "0:00:00.97")
+            } else {
+                ("0:00:00.00", "0:00:00.96")
+            };
             script.push_str(&format!(
-                "Dialogue: 1,0:00:00.00,0:00:00.96,{style},,0,0,0,,{text}\n"
+                "Dialogue: 1,{start},{end},{style},,0,0,0,,{text}\n"
             ));
         }
         fs::write(&file, &script).unwrap();

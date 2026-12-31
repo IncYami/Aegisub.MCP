@@ -133,28 +133,59 @@ fn refine(frame: &image::RgbaImage, mut r: regions::Region, color: [u8; 3]) -> r
 pub(super) fn signs(frame: &image::RgbaImage, size: (u32, u32)) -> Vec<Sign> {
     let canvas = [frame.width(), frame.height()];
     let mut output = Vec::new();
-    let mut rows = regions::detect(frame);
-    rows.sort_by(|a, b| b.score.total_cmp(&a.score));
-    let chart = rows.iter().filter(|r| r.score >= 0.999).count() >= 4;
-    for r in rows.into_iter().take(48) {
+    let rotated = image::imageops::rotate90(frame);
+    let mut rows: Vec<_> = regions::detect(frame)
+        .into_iter()
+        .map(|r| (r, false))
+        .collect();
+    // Detect vertical Japanese columns by turning the frame clockwise.
+    // Refine vertical proposals while they still use the rotated frame axes.
+    rows.extend(
+        regions::detect_columns(&rotated)
+            .into_iter()
+            .filter_map(|r| (r.width > r.height).then_some((r, true))),
+    );
+    rows.sort_by(|(a, _), (b, _)| b.score.total_cmp(&a.score));
+    let chart = rows.iter().filter(|(r, _)| r.score >= 0.999).count() >= 4;
+    for (mut r, vertical) in rows.into_iter().take(48) {
+        let work = if vertical { &rotated } else { frame };
         if r.width == 0
             || r.height == 0
-            || r.x.saturating_add(r.width) > canvas[0]
-            || r.y.saturating_add(r.height) > canvas[1]
+            || r.x.saturating_add(r.width) > work.width()
+            || r.y.saturating_add(r.height) > work.height()
             || !r.score.is_finite()
             || !r.angle.is_finite()
         {
             continue;
         }
-        let crop = image::imageops::crop_imm(frame, r.x, r.y, r.width, r.height).to_image();
+        let crop = image::imageops::crop_imm(work, r.x, r.y, r.width, r.height).to_image();
         let Some(p) = palette::estimate(&crop) else {
             continue;
         };
+        // Texture can produce a contrasting palette bin without forming text.
+        // Require enough pixels to support the proposed foreground color.
         // Repeated labels provide stronger evidence than low-contrast strokes in the illustration.
         if chart && r.score < 0.999 && p.contrast < 2.0 && r.height > frame.height() / 20 {
             continue;
         }
-        let r = refine(frame, r, p.foreground);
+        if grid_connected(&crop, p.foreground) {
+            continue;
+        }
+        r = refine(work, r, p.foreground);
+        if vertical {
+            // `rotate90` is clockwise: map the refined box back to the source.
+            let Some(y) = frame.height().checked_sub(r.x.saturating_add(r.width)) else {
+                continue;
+            };
+            r = regions::Region {
+                x: r.y,
+                y,
+                width: r.height,
+                height: r.width,
+                angle: r.angle - 90.0,
+                score: r.score,
+            };
+        }
         let (target, angle) = geometry(&r, canvas, size);
         let [red, green, blue] = p.foreground;
         let mut tags = format!("\\1c&H{blue:02X}{green:02X}{red:02X}&");
@@ -176,6 +207,62 @@ pub(super) fn signs(frame: &image::RgbaImage, size: (u32, u32)) -> Vec<Sign> {
         }
     }
     output
+}
+
+/// Reject one connected grid stroke network, which is common in patterned art.
+/// Text strokes can touch within a glyph, but should not span most of both axes.
+fn grid_connected(crop: &image::RgbaImage, color: [u8; 3]) -> bool {
+    use std::collections::VecDeque;
+
+    let (width, height) = crop.dimensions();
+    let mut ink = vec![false; (width * height) as usize];
+    for y in 0..height {
+        for x in 0..width {
+            ink[(y * width + x) as usize] = crop.get_pixel(x, y).0[..3]
+                .iter()
+                .zip(color)
+                .all(|(a, b)| a.abs_diff(b) < 32);
+        }
+    }
+    let mut seen = vec![false; ink.len()];
+    for start in 0..ink.len() {
+        if !ink[start] || seen[start] {
+            continue;
+        }
+        let mut queue = VecDeque::from([start]);
+        seen[start] = true;
+        let (mut x0, mut x1, mut y0, mut y1, mut area) = (width, 0, height, 0, 0u32);
+        while let Some(index) = queue.pop_front() {
+            let x = index as u32 % width;
+            let y = index as u32 / width;
+            x0 = x0.min(x);
+            x1 = x1.max(x);
+            y0 = y0.min(y);
+            y1 = y1.max(y);
+            area += 1;
+            for dy in -1i32..=1 {
+                for dx in -1i32..=1 {
+                    let nx = x as i32 + dx;
+                    let ny = y as i32 + dy;
+                    if nx < 0 || ny < 0 || nx >= width as i32 || ny >= height as i32 {
+                        continue;
+                    }
+                    let next = (ny as u32 * width + nx as u32) as usize;
+                    if ink[next] && !seen[next] {
+                        seen[next] = true;
+                        queue.push_back(next);
+                    }
+                }
+            }
+        }
+        if x1 - x0 + 1 >= width * 3 / 4
+            && y1 - y0 + 1 >= height * 3 / 4
+            && area >= (width * height / 100).max(12)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn aligned_rows(signs: &[Sign]) -> Vec<Vec<usize>> {
@@ -352,5 +439,63 @@ mod tests {
         assert!(signs(&frame, (320, 180)).is_empty());
         assert!(select(&[], Some(1)).is_err());
         assert_eq!(select(&[], None).unwrap(), None);
+    }
+
+    #[test]
+    fn sparse_vertical_letters_are_proposed_in_original_coordinates() {
+        let mut frame = image::RgbaImage::from_pixel(160, 180, image::Rgba([24, 100, 68, 255]));
+        // Three separated glyph-like marks form one vertical sign column.
+        for (top, left) in [(35, 76), (72, 82), (109, 74)] {
+            for (dx, dy, w, h) in [(0, 0, 5, 19), (0, 0, 16, 5), (0, 14, 16, 5), (11, 0, 5, 19)] {
+                for y in top + dy..top + dy + h {
+                    for x in left + dx..left + dx + w {
+                        frame.put_pixel(x, y, image::Rgba([15, 20, 22, 255]));
+                    }
+                }
+            }
+        }
+        let found = signs(&frame, (160, 180));
+        assert!(found.iter().any(|s| s.target.height > s.target.width));
+    }
+
+    #[test]
+    fn textured_grid_does_not_trigger_automatic_selection() {
+        let mut frame = image::RgbaImage::from_fn(320, 180, |x, y| {
+            let n = ((x * 37 + y * 71 + (x * y) % 101) % 33) as u8;
+            image::Rgba([40 + n, 90 + n, 55 + n / 2, 255])
+        });
+        // Add a pale gridded overlay, which otherwise supplies many compact edges.
+        for x in (15..310).step_by(30) {
+            for y in 10..170 {
+                frame.put_pixel(x, y, image::Rgba([190, 170, 180, 255]));
+            }
+        }
+        for y in (15..170).step_by(25) {
+            for x in 10..310 {
+                frame.put_pixel(x, y, image::Rgba([190, 170, 180, 255]));
+            }
+        }
+        let found = signs(&frame, (320, 180));
+        assert_eq!(select(&found, None).unwrap(), None, "{found:?}");
+    }
+
+    #[test]
+    fn connected_regular_grid_is_rejected_but_glyph_strokes_are_kept() {
+        let mut grid = image::RgbaImage::from_pixel(160, 100, image::Rgba([240, 230, 220, 255]));
+        for x in (10..160).step_by(30) {
+            for y in 0..100 {
+                grid.put_pixel(x, y, image::Rgba([15, 20, 25, 255]));
+            }
+        }
+        for y in (10..100).step_by(25) {
+            for x in 0..160 {
+                grid.put_pixel(x, y, image::Rgba([15, 20, 25, 255]));
+            }
+        }
+        assert!(grid_connected(&grid, [15, 20, 25]));
+
+        let mut text = image::RgbaImage::from_pixel(220, 50, image::Rgba([240, 230, 220, 255]));
+        draw_row(&mut text, 12, 0);
+        assert!(!grid_connected(&text, [228, 176, 60]));
     }
 }

@@ -1,5 +1,10 @@
 use super::TargetRect;
 
+fn edge_margin(size: (u32, u32)) -> (u32, u32) {
+    let (w, h) = size;
+    ((w / 24).max(2).min(w / 8), (h / 24).max(2).min(h / 8))
+}
+
 /// Measure clear horizontal runs in frame pixels. Report conservative PlayRes bounds.
 pub(super) fn expand(
     frame: &image::RgbaImage,
@@ -113,14 +118,25 @@ pub(super) fn complementary_targets(
     if w < 32 || h < 24 || frame.width() == 0 || frame.height() == 0 {
         return vec![];
     }
+    let (edge_x, edge_y) = edge_margin(size);
     let gap = (h / 100).max(3).min(w / 8);
     let height = (source.height / 2).clamp((h / 30).max(14), (h / 18).max(18));
-    let width = (source.width + source.height.min(w / 10) * 2).clamp(w / 5, w - gap * 2);
+    let max_width = w - edge_x * 2;
+    let width = (source.width + source.height.min(w / 10) * 2).clamp(w / 5, max_width);
     let cx = source.x + source.width / 2;
+    // Trim the centered candidate when needed to preserve its source center.
+    let centered_width = width
+        .min(cx.saturating_sub(edge_x) * 2)
+        .min((w - edge_x).saturating_sub(cx) * 2);
     let cy = source.y + source.height / 2;
     let mut ranked = Vec::new();
     let mut consider = |x: u32, y: u32, width: u32, cost: u32| {
-        if width < 24 || y < gap || y + height + gap > h {
+        if width < 24
+            || x < edge_x
+            || x.saturating_add(width) > w - edge_x
+            || y < edge_y
+            || y.saturating_add(height) > h - edge_y
+        {
             return;
         }
         let area = TargetRect {
@@ -139,14 +155,18 @@ pub(super) fn complementary_targets(
         (source.y.saturating_sub(height + gap), 12),
     ] {
         // A narrower, offset box can avoid artwork just below one end of a label.
-        for (span, penalty) in [(width, 0), (width * 2 / 3, 4), (width / 3, 7)] {
-            let x = cx.saturating_sub(span / 2).clamp(gap, w - gap - span);
+        for (span, penalty) in [(centered_width, 0), (width * 2 / 3, 4), (width / 3, 7)] {
+            let x = if penalty == 0 {
+                cx - span / 2
+            } else {
+                cx.saturating_sub(span / 2).clamp(edge_x, w - edge_x - span)
+            };
             consider(x, y, span, cost + penalty);
             if penalty > 0 {
                 let shift = (width / 5).min(source.width / 3);
                 for shifted in [
-                    x.saturating_sub(shift).max(gap),
-                    (x + shift).min(w - gap - span),
+                    x.saturating_sub(shift).max(edge_x),
+                    (x + shift).min(w - edge_x - span),
                 ] {
                     if shifted != x {
                         consider(shifted, y, span, cost + penalty + 3);
@@ -155,11 +175,13 @@ pub(super) fn complementary_targets(
             }
         }
     }
-    let y = cy.saturating_sub(height / 2).clamp(gap, h - gap - height);
+    let y = cy
+        .saturating_sub(height / 2)
+        .clamp(edge_y, h - edge_y - height);
     let right = source.x + source.width + gap;
-    consider(right, y, width.min(w.saturating_sub(right + gap)), 16);
+    consider(right, y, width.min(w.saturating_sub(right + edge_x)), 16);
     let left = source.x.saturating_sub(gap);
-    let span = width.min(left.saturating_sub(gap));
+    let span = width.min(left.saturating_sub(edge_x));
     consider(left - span, y, span, 16);
     ranked.sort_by_key(|(cost, _)| *cost);
     ranked.into_iter().map(|(_, area)| area).collect()
@@ -175,19 +197,20 @@ pub(super) fn adaptive_targets(
     if w < 32 || h < 24 || frame.width() == 0 || frame.height() == 0 {
         return vec![];
     }
+    let (edge_x, edge_y) = edge_margin(size);
     let gap = (h / 100).max(3).min(w / 8);
     let height = (source.height / 2).clamp((h / 30).max(14), (h / 18).max(18));
     let width = if source.height < h / 10 {
-        (source.width + source.height.min(w / 10) * 2).clamp(w / 5, w - gap * 2)
+        (source.width + source.height.min(w / 10) * 2).clamp(w / 5, w - edge_x * 2)
     } else {
-        (source.width * 9 / 10).clamp(w / 5, w - gap * 2)
+        (source.width * 9 / 10).clamp(w / 5, w - edge_x * 2)
     };
     let x = (source.x + source.width / 2)
         .saturating_sub(width / 2)
-        .clamp(gap, w - gap - width);
+        .clamp(edge_x, w - edge_x - width);
     let mut result = Vec::new();
     let mut consider = |y: u32, edge: bool| {
-        if y + height + gap > h || y < gap {
+        if y + height > h - edge_y || y < edge_y {
             return;
         }
         let area = TargetRect {
@@ -216,8 +239,8 @@ pub(super) fn adaptive_targets(
         false,
     );
     consider(source.y.saturating_sub(height.saturating_add(gap)), false);
-    consider(gap, true);
-    consider(h.saturating_sub(height + gap), true);
+    consider(edge_y, true);
+    consider(h.saturating_sub(height + edge_y), true);
     result
 }
 
@@ -229,6 +252,7 @@ pub(super) fn prefer_anchor(
     frames: &[&image::RgbaImage],
 ) {
     let (x, y) = position;
+    let (edge_x, edge_y) = edge_margin(size);
     for area in areas.iter() {
         let Some(left) = x.checked_sub(area.width / 2) else {
             continue;
@@ -238,10 +262,10 @@ pub(super) fn prefer_anchor(
         };
         if left.abs_diff(area.x) > area.width / 4
             || top.abs_diff(area.y) > area.height / 2
-            || left == 0
-            || top == 0
-            || left.saturating_add(area.width) >= size.0
-            || top.saturating_add(area.height) >= size.1
+            || left < edge_x
+            || top < edge_y
+            || left.saturating_add(area.width) > size.0 - edge_x
+            || top.saturating_add(area.height) > size.1 - edge_y
         {
             continue;
         }
@@ -353,8 +377,8 @@ mod tests {
         assert_eq!(got[0].width, 525);
         assert_eq!(got[0].y, source.y + source.height + 10);
         assert!(got[1].y + got[1].height + 10 <= source.y);
-        assert_eq!(got[2].y, 10);
-        assert_eq!(got[3].y + got[3].height, 1070);
+        assert_eq!(got[2].y, 45);
+        assert_eq!(got[3].y + got[3].height, 1035);
     }
 
     #[test]
@@ -385,7 +409,7 @@ mod tests {
             }
         }
         let got = adaptive_targets(&frame, (640, 360), &rect(250, 150, 140, 40));
-        assert!(got.iter().any(|area| area.y == 3));
+        assert!(got.iter().any(|area| area.y == edge_margin((640, 360)).1));
     }
 
     #[test]
@@ -427,6 +451,8 @@ mod tests {
             assert!(!boxes.is_empty());
             for b in boxes {
                 assert!(b.x + b.width <= 320 && b.y + b.height <= 180);
+                assert!(b.x >= 13 && b.x + b.width <= 307);
+                assert!(b.y >= 7 && b.y + b.height <= 173);
                 assert!(
                     b.x + b.width <= source.x
                         || b.y + b.height <= source.y
@@ -434,6 +460,19 @@ mod tests {
                         || b.x >= source.x + source.width
                 );
             }
+        }
+    }
+
+    #[test]
+    fn adaptive_and_complementary_targets_keep_a_resolution_scaled_edge_margin() {
+        let frame = RgbaImage::from_pixel(1920, 1080, Rgba([205, 205, 205, 255]));
+        let source = rect(20, 400, 400, 100);
+        for area in adaptive_targets(&frame, (1920, 1080), &source)
+            .into_iter()
+            .chain(complementary_targets(&frame, (1920, 1080), &source))
+        {
+            assert!(area.x >= 80 && area.x + area.width <= 1840);
+            assert!(area.y >= 45 && area.y + area.height <= 1035);
         }
     }
 

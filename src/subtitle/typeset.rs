@@ -300,6 +300,7 @@ fn validate_members(
     members: &[GroupTarget],
     size: (u32, u32),
     (start, end): (u64, u64),
+    check_interval: bool,
 ) -> Result<()> {
     let mut seen = std::collections::BTreeSet::new();
     let data = super::global::parse(&doc.content);
@@ -339,7 +340,10 @@ fn validate_members(
             return Err(error("Check group styles and event effects before fitting"));
         }
         candidate(&source.raw_text, &member.target, TypesettingMode::Create)?;
-        if super::frames::ms(&source.start)? != start || super::frames::ms(&source.end)? != end {
+        if check_interval
+            && (super::frames::ms(&source.start)? != start
+                || super::frames::ms(&source.end)? != end)
+        {
             return Err(error("Group events must have matching time intervals"));
         }
     }
@@ -583,7 +587,15 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
                 "Grouped typography requires create, 2 to 8 targets, the primary event first, and per-event targets only",
             ));
         }
-        validate_members(&doc, &lines, &args, &args.group_targets, size, (start, end))?;
+        validate_members(
+            &doc,
+            &lines,
+            &args,
+            &args.group_targets,
+            size,
+            (start, end),
+            true,
+        )?;
         if args.track_motion
             || args.generate_mask
             || args.region_id.is_some()

@@ -60,6 +60,8 @@ pub(super) fn complementary<'a>(
     let mut worst_dark = 0;
     let mut worst_light = 0;
     let mut balance = 0i32;
+    let mut mid_luma = 0;
+    let mut samples = 0;
     for frame in frames {
         let mut dark = 0;
         let mut light = 0;
@@ -75,6 +77,8 @@ pub(super) fn complementary<'a>(
                 let luma = (3 * i32::from(r) + 6 * i32::from(g) + i32::from(b)) / 10;
                 dark += i32::from(luma < 108);
                 light += i32::from(luma > 144);
+                mid_luma += usize::from((96..=160).contains(&luma));
+                samples += 1;
                 balance += luma - 124;
             }
         }
@@ -88,7 +92,10 @@ pub(super) fn complementary<'a>(
     };
     Appearance {
         color_rgb: ink.into(),
-        outline_rgb: (weak * 20 >= 32 * 12).then(|| outline.into()),
+        // Add an edge when a meaningful part of the interval sits in the
+        // middle range, where neither fixed ink has dependable contrast.
+        outline_rgb: (weak * 20 >= 32 * 12 || samples > 0 && mid_luma * 20 >= samples)
+            .then(|| outline.into()),
         bold: false,
         blur: 0.4,
     }
@@ -327,6 +334,10 @@ mod tests {
             style(vec![&border, &border, &paper]).outline_rgb.as_deref(),
             Some("#181512")
         );
+        let gray = RgbaImage::from_pixel(120, 80, Rgba([128, 128, 128, 255]));
+        let uncertain = style(vec![&gray]);
+        assert!(uncertain.outline_rgb.is_some());
+        assert!(uncertain.complementary_tags(60).contains(r"\bord2.0"));
     }
 
     #[test]

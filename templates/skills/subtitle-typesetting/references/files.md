@@ -152,7 +152,9 @@ Keep unrelated units, heights, and artwork visible.
 
 For simultaneous static signs with masks, call `analyze_typesetting` once with `mode: "create"`, `video_path`, `generate_mask: true`, and `batch`.
 Use the current revision and the same sample, video offset, and fonts as the preview.
-Supply 1 to 16 distinct sign events with identical timing. Each event must contain one plain line of approved text.
+Supply 1 to 16 distinct sign events. Each event must contain one plain line of approved text.
+All batch events must overlap in time, with start and end boundaries within 100 ms.
+The server uses the actual shared interval and samples collisions over each event's own interval.
 Set the top-level `event_id` to the first item. For each item, supply these fields.
 
 - Use `event_id` for the ASS event. Use one confirmed `region_id` or a source rectangle in `mask_target`.

@@ -1,6 +1,9 @@
 use super::*;
 use std::collections::{HashMap, HashSet};
 
+/// Allow small boundary rounding differences while keeping group timing local.
+pub(super) const TIMING_TOLERANCE_MS: u64 = 100;
+
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BatchItem {
@@ -109,6 +112,41 @@ pub(super) fn validate(
     Ok(groups)
 }
 
+/// Return the real shared interval for each layout group.
+///
+/// Events must overlap in time, and their corresponding boundaries must stay
+/// within a small tolerance. The returned interval never extends an event.
+pub(super) fn shared_intervals(
+    groups: &[Vec<usize>],
+    intervals: &[(u64, u64)],
+) -> Result<Vec<(u64, u64)>> {
+    let mut result = Vec::with_capacity(groups.len());
+    for group in groups {
+        let mut starts = group.iter().map(|&i| intervals[i].0);
+        let first_start = starts.next().ok_or_else(|| error("Empty batch group"))?;
+        let (min_start, max_start) = starts.fold((first_start, first_start), |(lo, hi), start| {
+            (lo.min(start), hi.max(start))
+        });
+        let mut ends = group.iter().map(|&i| intervals[i].1);
+        let first_end = ends.next().ok_or_else(|| error("Empty batch group"))?;
+        let (min_end, max_end) = ends.fold((first_end, first_end), |(lo, hi), end| {
+            (lo.min(end), hi.max(end))
+        });
+        let start = max_start;
+        let end = min_end;
+        if max_start - min_start > TIMING_TOLERANCE_MS
+            || max_end - min_end > TIMING_TOLERANCE_MS
+            || start >= end
+        {
+            return Err(error(
+                "Batch events must overlap and have matching intervals within 100 ms",
+            ));
+        }
+        result.push((start, end));
+    }
+    Ok(result)
+}
+
 fn valid_rect(rect: &TargetRect, size: (u32, u32)) -> bool {
     rect.width > 0
         && rect.height > 0
@@ -194,5 +232,25 @@ mod tests {
         assert!(validate(&args(), &too_many, (100, 100)).is_err());
         let blank = item(serde_json::json!({"event_id":10,"region_id":1,"group":"  "}));
         assert!(validate(&args(), &[blank], (100, 100)).is_err());
+    }
+
+    #[test]
+    fn shared_intervals_accept_small_differences_and_reject_disjoint_or_distant_events() {
+        assert_eq!(
+            shared_intervals(&[vec![0, 1]], &[(100, 500), (110, 490)]).unwrap(),
+            vec![(110, 490)]
+        );
+        assert!(shared_intervals(&[vec![0, 1]], &[(100, 500), (500, 900)]).is_err());
+        assert!(shared_intervals(&[vec![0, 1]], &[(100, 500), (201, 601)]).is_err());
+    }
+
+    #[test]
+    fn checks_eleven_groups_with_ten_millisecond_boundary_differences() {
+        let groups = vec![(0..11).collect::<Vec<_>>()];
+        let intervals = (0..11)
+            .map(|i| (100 + i * 10, 900 + i * 10))
+            .collect::<Vec<_>>();
+        let shared = shared_intervals(&groups, &intervals).unwrap();
+        assert_eq!(shared, vec![(200, 900)]);
     }
 }

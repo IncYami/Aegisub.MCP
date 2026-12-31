@@ -415,7 +415,7 @@ If the request exceeds 96 collision samples, the analyzer stops without a propos
 ### Detect sign regions locally
 
 For a new sign without a known rectangle, supply `video_path` instead of `target`. Use the matching cut.
-The tool decodes one frame without subtitles. It groups contrasting strokes into candidate rows. No image goes to a model.
+The tool decodes one frame without subtitles. It groups contrasting strokes into candidate rows and columns. It filters grid-like patterns. No image goes to a model.
 The default sample is the event midpoint. Set `sample_ms` inside the event to choose another frame.
 The video seek time equals `sample_ms` plus `offset_ms`.
 
@@ -459,7 +459,8 @@ For example, add these fields to a request with the ASS path, revision, and even
 For a batch, use `region_id` or `mask_target` for each source. Omit the item `target`.
 Do not combine complementary placement with masks or motion tracking.
 Compare `source_target` with the proposed `target` and rendered `bounds`. Check each entry in `batch_results` for a batch.
-The server prefers centered text below the original. It can add a contrasting outline across light and dark artwork.
+The server prefers centered text below the original and keeps candidate text about four percent inside the frame edges.
+It can add a contrasting outline across light and dark artwork or when sampled backgrounds fall in a mid-luminance range.
 If necessary, it checks above the original, horizontal edge bands, and other nearby areas.
 For a batch, check `appearance.outline_rgb` and the proposed ASS tags. Set `match_typography: false` to keep the style.
 The server proposes text only. Preview the composite before applying it.
@@ -491,7 +492,9 @@ Review warnings and preview the new contrast. See the [reference requirements](t
 
 For simultaneous static signs with masks, call `analyze_typesetting` once with `mode: "create"`, `video_path`, `generate_mask: true`, and `batch`.
 Use the current revision and the same sample, video offset, and fonts as the preview.
-Supply 1 to 16 distinct sign events with identical timing. Each event must contain one plain line of approved text.
+Supply 1 to 16 distinct sign events. Each event must contain one plain line of approved text.
+All batch events must overlap in time, with start and end boundaries within 100 ms.
+The server uses the actual shared interval and samples collisions over each event's own interval.
 Set the top-level `event_id` to the first item. For each item, supply these fields.
 
 - Use `event_id` for the ASS event. Use one confirmed `region_id` or a source rectangle in `mask_target`.

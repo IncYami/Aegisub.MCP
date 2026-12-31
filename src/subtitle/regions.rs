@@ -45,6 +45,15 @@ impl Blob {
 
 /// Find likely text rows in an image. Work on a grid no larger than 1.5M cells.
 pub(super) fn detect(image: &RgbaImage) -> Vec<Region> {
+    detect_rows(image, false)
+}
+
+/// Find vertical lettering in a frame rotated clockwise by the caller.
+pub(super) fn detect_columns(image: &RgbaImage) -> Vec<Region> {
+    detect_rows(image, true)
+}
+
+fn detect_rows(image: &RgbaImage, columns: bool) -> Vec<Region> {
     let (iw, ih) = image.dimensions();
     if iw < 12 || ih < 12 {
         return Vec::new();
@@ -67,11 +76,15 @@ pub(super) fn detect(image: &RgbaImage) -> Vec<Region> {
                 ((u32::from(r) * 77 + u32::from(g) * 150 + u32::from(b) * 29) >> 8) as u8;
         }
     }
-    let mut proposals = super::panels::detect(image);
+    let mut proposals = if columns {
+        Vec::new()
+    } else {
+        super::panels::detect(image)
+    };
     for bright in [false, true] {
         let mask = threshold(&gray, w, h, bright);
         let blobs = components(&mask, w, h);
-        proposals.extend(group_rows(&blobs, step, iw, ih));
+        proposals.extend(group_rows(&blobs, step, iw, ih, columns));
     }
     deduplicate(proposals)
 }
@@ -159,7 +172,7 @@ fn components(mask: &[bool], w: usize, h: usize) -> Vec<Blob> {
     blobs
 }
 
-fn group_rows(blobs: &[Blob], step: u32, iw: u32, ih: u32) -> Vec<Region> {
+fn group_rows(blobs: &[Blob], step: u32, iw: u32, ih: u32, columns: bool) -> Vec<Region> {
     if blobs.is_empty() {
         return Vec::new();
     }
@@ -189,7 +202,8 @@ fn group_rows(blobs: &[Blob], step: u32, iw: u32, ih: u32) -> Vec<Region> {
                 let h = last.height().max(b.height());
                 let gap = b.x0.saturating_sub(last.x1);
                 let dy = (b.cy() - last.cy()).abs();
-                if h > last.height().min(b.height()) * 3 || gap > h * 3 || dy > h as f64 * 0.62 {
+                let drift = if columns { 1.25 } else { 0.62 };
+                if h > last.height().min(b.height()) * 3 || gap > h * 3 || dy > h as f64 * drift {
                     return None;
                 }
                 Some((row, dy + gap as f64 * 0.1))
@@ -230,7 +244,8 @@ fn group_rows(blobs: &[Blob], step: u32, iw: u32, ih: u32) -> Vec<Region> {
                 0.0
             };
             let angle = slope.atan().to_degrees();
-            if angle.abs() > 15.0 {
+            let maximum_angle = if columns { 45.0 } else { 15.0 };
+            if angle.abs() > maximum_angle {
                 continue;
             }
             let residual = (run
