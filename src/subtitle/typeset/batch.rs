@@ -7,7 +7,10 @@ pub struct BatchItem {
     pub event_id: usize,
     pub region_id: Option<usize>,
     pub mask_target: Option<TargetRect>,
+    /// Omit to expand into available space. An explicit rectangle takes priority.
     pub target: Option<TargetRect>,
+    /// Set false to keep the ASS style's color, weight and blur.
+    pub match_typography: Option<bool>,
     pub group: Option<String>,
 }
 

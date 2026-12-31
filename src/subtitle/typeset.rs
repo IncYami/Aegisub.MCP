@@ -3,7 +3,9 @@ use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 mod batch;
+mod expansion;
 mod pipeline;
+mod typography;
 pub use batch::BatchItem;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, schemars::JsonSchema, Serialize)]
@@ -331,13 +333,20 @@ fn validate_members(
 fn fit_group(
     args: &TypesettingArgs,
     doc: &Document,
-    size: (u32, u32),
-    sample_ms: u64,
+    (size, sample_ms): ((u32, u32), u64),
     members: &[GroupTarget],
+    appearances: &std::collections::BTreeMap<usize, typography::Appearance>,
     blocked: impl Fn(usize, &PixelRect) -> bool,
     draw: &impl Fn(usize, &str, u64) -> Result<image::RgbaImage>,
 ) -> Result<Option<(Proposals, Vec<PixelRect>)>> {
-    let lo = args.min_font_size.unwrap_or((size.1 / 45).max(8));
+    let lo = args.min_font_size.unwrap_or_else(|| {
+        let default = (size.1 / 45).max(8);
+        if args.batch.is_some() {
+            default.min((size.1 / 72).max(8))
+        } else {
+            default
+        }
+    });
     let hi = args.max_font_size.unwrap_or_else(|| {
         members
             .iter()
@@ -358,10 +367,14 @@ fn fit_group(
             let target = &member.target;
             let (prefix, tag, suffix, _) =
                 candidate(&doc.events[id - 1].raw_text, target, args.mode)?;
+            let appearance = appearances
+                .get(&id)
+                .map(typography::Appearance::tags)
+                .unwrap_or_default();
             let make = |scale: u32| -> Result<Option<(TypesettingProposal, PixelRect)>> {
                 let scale_x = (scale != 100).then_some(scale);
                 let width = scale_x.map(|s| format!(r"\fscx{s}")).unwrap_or_default();
-                let raw_text = format!("{prefix}{tag}{font_size}{width}{suffix}");
+                let raw_text = format!("{prefix}{tag}{font_size}{width}{appearance}{suffix}");
                 let Some(b) = alpha_bounds(&draw(id, &raw_text, sample_ms)?) else {
                     return Ok(None);
                 };
@@ -700,9 +713,9 @@ pub fn analyze_typesetting(args: TypesettingArgs) -> Result<TypesettingResult> {
         let attempt = fit_group(
             &args,
             &doc,
-            size,
-            sample_ms,
+            (size, sample_ms),
             &args.group_targets,
+            &Default::default(),
             |_, b| !collision::hits(b, &obstacles, pad).is_empty(),
             &draw,
         )?;

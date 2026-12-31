@@ -27,7 +27,7 @@ Preserve accents, punctuation, ASS escapes, override tags, font names, and vecto
 When you translate a master sign, retain its composition. Check the width again after conversion.
 
 For translation alone, keep the master composition. Do not run automatic fitting.
-For new signs, use [local detection and fitting](references/files.md#fit-a-new-sign). Verify the selected region before applying changes. For simultaneous static signs that need masks, [plan the batch](references/files.md#plan-static-signs-in-one-call). For related labels without masks, [fit the group](references/files.md#fit-a-group-of-labels) at one font size. For motion in a single shot, follow [tracking](references/files.md#track-a-new-moving-sign).
+For new signs, use [local detection and fitting](references/files.md#fit-a-new-sign). Verify the selected region before applying changes. For simultaneous static signs that need masks, [plan the batch](references/files.md#plan-static-signs-in-one-call). Check the expanded area, color, weight, and blur against the picture. For related labels without masks, [fit the group](references/files.md#fit-a-group-of-labels) at one font size. For motion in a single shot, follow [tracking](references/files.md#track-a-new-moving-sign).
 
 ## Establish the evidence
 

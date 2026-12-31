@@ -9,6 +9,8 @@ pub struct Placement {
     pub mask: mask_plan::Proposal,
     pub target: TargetRect,
     pub bounds: PixelRect,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<typography::Appearance>,
     pub proposal: TypesettingProposal,
 }
 
@@ -115,6 +117,55 @@ impl Scene<'_> {
             reserved.push((id, rect));
             masks.insert(id, mask);
         }
+        let mut appearances = BTreeMap::new();
+        let mut warnings = Vec::new();
+        let sources: Vec<_> = items
+            .iter()
+            .map(|i| masks[&i.event_id].target.clone())
+            .collect();
+        if items.iter().any(|i| i.target.is_none()) {
+            // Use only space that stays clear at all three mask samples.
+            let mut areas =
+                expansion::expand(&frame, self.size, &sources, &groups, args.collision_padding);
+            for image in cache.values() {
+                for (area, other) in areas.iter_mut().zip(expansion::expand(
+                    image,
+                    self.size,
+                    &sources,
+                    &groups,
+                    args.collision_padding,
+                )) {
+                    let right = (area.x + area.width).min(other.x + other.width);
+                    let bottom = (area.y + area.height).min(other.y + other.height);
+                    area.x = area.x.max(other.x);
+                    area.y = area.y.max(other.y);
+                    area.width = right.saturating_sub(area.x);
+                    area.height = bottom.saturating_sub(area.y);
+                }
+            }
+            for ((item, member), area) in items.iter().zip(&mut members).zip(areas) {
+                if item.target.is_none() && area.width > 0 && area.height > 0 {
+                    member.target = area;
+                }
+            }
+        }
+        for item in items.iter().filter(|i| i.match_typography.unwrap_or(true)) {
+            let id = item.event_id;
+            let m = &masks[&id];
+            if let Some(style) =
+                typography::estimate(&frame, self.size, &m.target, &m.background_rgb)
+            {
+                appearances.insert(id, style);
+            } else {
+                warnings.push(format!(
+                    "Event {id}: insufficient ink contrast. Check the original style."
+                ));
+            }
+        }
+        for group in &groups {
+            let ids: Vec<_> = group.iter().map(|&i| items[i].event_id).collect();
+            typography::harmonize(&mut appearances, &ids);
+        }
         drop(cache);
         drop(frame);
         let draw = |id, raw: &str, time| {
@@ -161,9 +212,9 @@ impl Scene<'_> {
             let Some((mut proposals, bounds)) = fit_group(
                 args,
                 self.doc,
-                self.size,
-                self.sample_ms,
+                (self.size, self.sample_ms),
                 &group,
+                &appearances,
                 blocked,
                 &draw,
             )?
@@ -179,6 +230,7 @@ impl Scene<'_> {
                     id,
                     Placement {
                         region_id: items[index].region_id,
+                        appearance: appearances.remove(&id),
                         mask: masks
                             .remove(&id)
                             .ok_or_else(|| error("Missing batch mask"))?,
@@ -193,6 +245,7 @@ impl Scene<'_> {
         }
         let primary = &results[&args.event_id];
         let warning = "Preview all masks below the lettering. Check nearby artwork and simultaneous dialogue.";
+        warnings.push(warning.into());
         Ok(TypesettingResult {
             revision: self.doc.revision.clone(),
             event_id: args.event_id,
@@ -210,7 +263,7 @@ impl Scene<'_> {
             proposal: None,
             group_proposals: Default::default(),
             batch_results: results,
-            warnings: vec![warning.into()],
+            warnings,
         })
     }
 }
@@ -279,13 +332,19 @@ mod tests {
             "batch":[
                 {"event_id":1,"mask_target":{"x":15,"y":60,"width":100,"height":42},"group":"labels"},
                 {"event_id":2,"mask_target":{"x":second_x,"y":60,"width":100,"height":42},
-                 "target":{"x":second_target,"y":60,"width":100,"height":42},"group":group}
+                 "target":{"x":second_target,"y":60,"width":100,"height":42},"group":group,"match_typography":false}
             ]
         })).unwrap())
         };
         let out = run(200, 200, "labels").unwrap();
         assert!(out.fits);
         assert_eq!(out.batch_results.len(), 2);
+        let first = &out.batch_results[&1];
+        assert!(first.target.width > first.mask.target.width);
+        let second = &out.batch_results[&2];
+        assert_eq!((second.target.x, second.target.width), (200, 100));
+        assert!(second.appearance.is_none());
+        assert!(!second.proposal.raw_text.contains(r"\blur"));
         for (id, text) in [(1, "GO"), (2, "NORTH")] {
             let item = &out.batch_results[&id];
             assert!(item.proposal.raw_text.ends_with(text));

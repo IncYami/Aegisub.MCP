@@ -109,9 +109,17 @@ Supply 1 to 16 distinct sign events with identical timing. Each event must conta
 Set the top-level `event_id` to the first item. For each item, supply these fields.
 
 - Use `event_id` for the ASS event. Use one confirmed `region_id` or a source rectangle in `mask_target`.
-- To give the translation more space, set `target` in PlayRes units. Otherwise, the server centers the text inside the refined mask.
+- Omit `target` to expand the lettering into clear space at the sampled times. The source mask stays separate.
+- To limit placement, supply an explicit `target` in PlayRes units. Check the returned rectangle against nearby artwork.
+- Check `appearance` for the estimated ink color, bold setting, and blur. The server keeps the style's font family.
+- To preserve the style's color, weight, and blur, set `match_typography: false` on that item.
 - To share a font size, give up to eight labels the same `group` name. Omit the name for independent titles.
 
+The server checks horizontal space at the anchor and near both ends. It can align labels that share a row.
+For three or more labels with similar ink colors, it uses a common color, weight, and blur.
+If the estimate is unreliable, the server keeps the style and returns a warning.
+The default minimum batch font size is the larger of 8 and the script height divided by 72, rounded down.
+Set `min_font_size` for a different minimum. Check legibility at playback size.
 The server fits groups in order of first appearance. It checks other signs, masks, and earlier placements.
 Keep rectangle and region fields inside each item. Omit `group_targets`, `region_ids`, and motion tracking.
 If any mask or placement fails, check the reported events. The server returns no partial plan.
