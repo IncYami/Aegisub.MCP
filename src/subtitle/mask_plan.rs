@@ -1,10 +1,13 @@
-use super::{Result, mask, motion, render, typeset::TargetRect};
+use super::{Result, mask, mask_adaptive, motion, render, typeset::TargetRect};
 use image::RgbaImage;
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
 pub struct Proposal {
     pub raw_text: String,
+    pub kind: &'static str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub overlays: Vec<String>,
     pub background_rgb: String,
     pub sample_times_ms: Vec<u64>,
     pub target: TargetRect,
@@ -87,14 +90,24 @@ impl Request<'_> {
             Ok(p) => p,
             Err(reason) => return Ok(Err(reason)),
         };
+        let mut surface = None;
         let (color, target) = match self.motion {
             None => match mask::fit(image, self.source, self.size) {
                 Ok((fitted, color)) => {
                     last = (fitted.x, fitted.y);
                     first = fitted.clone();
+                    surface = mask_adaptive::candidate(image, &fitted, self.size);
                     (color, fitted)
                 }
-                Err(reason) => return Ok(Err(reason)),
+                Err(reason) => {
+                    let Some(model) = mask_adaptive::candidate(image, self.source, self.size)
+                    else {
+                        return Ok(Err(reason));
+                    };
+                    let color = model.center;
+                    surface = Some(model);
+                    (color, self.source.clone())
+                }
             },
             Some(_) => match mask::measure(image, self.source, self.size) {
                 Ok(color) => (color, self.source.clone()),
@@ -137,6 +150,9 @@ impl Request<'_> {
                     image.height(),
                 )?),
             };
+            if surface.is_some() {
+                continue;
+            }
             // Keep the original border check for unmodified source rectangles.
             let other = match if self.motion.is_some() || &target == self.source {
                 mask::measure(frame, &rect, self.size)
@@ -150,9 +166,26 @@ impl Request<'_> {
                 return Ok(Err("The background color changes across samples."));
             }
         }
+        let (raw_text, overlays, kind, color) = if let Some(surface) = surface {
+            let others = times
+                .iter()
+                .filter(|&&time| time != self.anchor)
+                .filter_map(|time| cache.get(time));
+            let Some(plan) = mask_adaptive::compose(image, others, &target, self.size, surface)
+            else {
+                return Ok(Err(
+                    "No stable adaptive mask. Check artwork, strokes and background changes.",
+                ));
+            };
+            (plan.raw_text, plan.overlays, plan.kind, plan.surface.center)
+        } else {
+            (drawing(&first, last, color), vec![], "flat", color)
+        };
         let [r, g, b] = color;
         Ok(Ok(Proposal {
-            raw_text: drawing(&first, last, color),
+            raw_text,
+            overlays,
+            kind,
             background_rgb: format!("#{r:02X}{g:02X}{b:02X}"),
             sample_times_ms: times,
             target,

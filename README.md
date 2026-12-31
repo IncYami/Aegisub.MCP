@@ -489,7 +489,7 @@ Review warnings and preview the new contrast. See the [reference requirements](t
 
 ### Plan static signs in one call
 
-For simultaneous signs on a flat background, call `analyze_typesetting` once with `mode: "create"`, `video_path`, `generate_mask: true`, and `batch`.
+For simultaneous static signs with masks, call `analyze_typesetting` once with `mode: "create"`, `video_path`, `generate_mask: true`, and `batch`.
 Use the current revision and the same sample, video offset, and fonts as the preview.
 Supply 1 to 16 distinct sign events with identical timing. Each event must contain one plain line of approved text.
 Set the top-level `event_id` to the first item. For each item, supply these fields.
@@ -511,7 +511,7 @@ Keep rectangle and region fields inside each item. Omit `group_targets`, `region
 If any mask or placement fails, check the reported events. The server returns no partial plan.
 Read `batch_results` by ASS event ID. Check each `mask.target`, lettering `target`, and rendered `bounds`.
 Analysis leaves the file intact. After approval, apply `proposal.raw_text` with `update_ass_events`.
-Use `mask.raw_text` for separate drawings below the text. Refresh the revision after each edit.
+Apply the base drawing and all overlays below the text. Refresh the revision after each edit.
 Ignore overlaps with dialogue. For moving signs, analyze each sign separately.
 
 For example, fit two labels and an independent title in one call.
@@ -554,7 +554,12 @@ The tool does not recognize words or erase original lettering.
 
 ### Track a moving sign
 
-### Cover source lettering on a flat background
+### Cover source lettering
+
+Check `mask.kind` for `flat`, `gradient`, `texture`, or `gradient_texture`.
+Static masks can follow the strokes to preserve exposed background. Color bands approximate a linear gradient.
+Fine grain is an approximation. The server cannot restore hidden artwork or follow animated textures.
+If the mask leaves visible seams or covers details, use complementary placement or adjust the composition manually.
 
 Use `generate_mask: true` with `video_path` in `inspect` or `create`. Confirm the selected region before you use the drawing.
 For a static sign, you can supply `target` with the video. Set `mask_target` to the source rectangle if the translation needs more space.
@@ -568,7 +573,9 @@ If a check fails, read the warnings. A text fit does not guarantee a mask.
 A mask can hide nearby artwork. Check all three views with `render_frames`.
 
 1. Use `mask.raw_text` as `text` in a separate `create_ass_events` event. Match the sign interval.
-2. Use a lower layer than the translated text. Use a neutral style with normal borders and no effects.
+2. If `mask.overlays` is present, append each string as a separate drawing in array order. Use the same interval.
+   Put the base below the overlays and the translated text above them. Use a neutral style without effects.
+   Preview the masks alone before checking the complete composite.
 3. Check the composite at entry, midpoint, and exit. Check adjacent shots and other signs.
 4. To change a supported drawing, replace the complete `raw_text` with `update_ass_events`. Never send drawing coordinates to a translation tool.
 

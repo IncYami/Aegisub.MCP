@@ -64,7 +64,7 @@ pub struct TypesettingArgs {
     /// Track one sign across seven video samples. Use only with create or inspect.
     #[serde(default)]
     pub track_motion: bool,
-    /// Propose a separate opaque vector rectangle on a uniform video background.
+    /// Propose a base drawing and optional overlays for static gradients and fine textures.
     #[serde(default)]
     pub generate_mask: bool,
     /// Place translated lettering near the source sign without a mask.
