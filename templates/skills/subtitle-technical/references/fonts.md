@@ -25,13 +25,13 @@ Keep existing master fonts when you translate an approved composition.
 | Bold felt-tip lettering | Permanent Marker |
 | Fixed-width interfaces | Roboto Mono |
 | Japanese sans serif | Noto Sans JP |
-| Japanese serif | Noto Serif JP |
+| Japanese serif | Shippori Mincho B1 |
 
 Select a short list for the script and design. Use family names without weight suffixes.
 For example, compare Lato, Tinos, and Teko for printed labels. Use Indie Flower for personal notes.
 For serif text in a Latin script, start with Tinos. Use its italic face when needed.
-For Japanese or mixed Japanese and Latin text, use Noto Serif JP for a serif design.
-Include a Japanese family for Latin text only when the design requires it.
+For Japanese or mixed Japanese and Latin text, use Shippori Mincho B1 for a serif design.
+For translated Latin lettering that retains a Mincho design, use Shippori Mincho B1.
 For thick marker strokes, use Permanent Marker.
 Use Teko for condensed headings. Reserve Caacupe One for short, heavy headlines.
 Use the family name `Caacupe One` in ASS and `font_candidates`. The display name is Caacupé One.
@@ -40,6 +40,20 @@ Check [the family license](https://github.com/google/fonts) before distribution.
 For automatic matching, follow [Typesetting](../../subtitle-typesetting/references/files.md#select-an-approved-family).
 An installed font or a file in `fonts_dir` does not authorize a new family.
 
+## Shippori Mincho B1 weights
+
+Match the weight to the source lettering. Use one weight for labels with the same visual role.
+
+| Reference lettering | Weight |
+|---|---|
+| Fine strokes with strong contrast | Regular 400 |
+| Intermediate strokes | Medium 500 |
+| Heavy strokes | Bold 700 |
+| Large, prominent titles with very heavy strokes | ExtraBold 800 |
+
+Pass `Shippori Mincho B1` once in `font_candidates`. Check the selected face in the rendered frame.
+The automatic bold estimate distinguishes regular and bold only. Verify Medium and ExtraBold separately before delivery.
+
 ## Check local overrides
 
 These ASS fragments illustrate font selection and a temporary style reset.
@@ -47,7 +61,7 @@ These ASS fragments illustrate font selection and a temporary style reset.
 ```ass
 {\fnCaacupe One\b0\fs90\bord2.5\shad1.5}SALE
 {\fnTinos\fs76\b0}Chapter One
-{\fnNoto Serif JP\fs88}日本語の看板
+{\fnShippori Mincho B1\b0\fs88}日本語の看板
 {\fnIndie Flower}Handwritten note{\rDefault} — dialogue text
 ```
 

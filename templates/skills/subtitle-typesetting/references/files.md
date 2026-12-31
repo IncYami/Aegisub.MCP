@@ -80,6 +80,7 @@ Use 1 to 8 distinct families. Put the preferred family first for ties.
 Use `fonts_dir` to supply local files. Do not use a directory listing as the candidate list.
 
 Check `font_family` and the proposed `\fn` before applying the plan.
+For Mincho lettering, follow the [Shippori Mincho B1 weight guide](../../subtitle-technical/references/fonts.md#shippori-mincho-b1-weights).
 Verify accented letters, stroke weight, and spacing in the composite.
 If no approved family covers the text, obtain a suitable approved face or ask for a list change.
 Do not retry without the restriction.
