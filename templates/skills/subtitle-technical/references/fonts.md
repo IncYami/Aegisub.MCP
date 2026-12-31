@@ -18,17 +18,21 @@ Keep existing master fonts when you translate an approved composition.
 | Visual use | Family |
 |---|---|
 | Neutral labels and body text | Lato |
-| Serif text and documents | Tinos |
+| Latin serif text and documents | Tinos |
 | Condensed headings | Oswald |
 | Heavy display text | Anton |
-| Handwriting | Caveat |
+| Light handwriting | Caveat |
+| Bold felt-tip lettering | Permanent Marker |
 | Fixed-width interfaces | Roboto Mono |
 | Japanese sans serif | Noto Sans JP |
 | Japanese serif | Noto Serif JP |
 
 Select a short list for the script and design. Use family names without weight suffixes.
 For example, compare Lato, Tinos, and Oswald for printed labels. Reserve Caveat for handwriting.
-Only include Japanese families if the target text or design requires them.
+For serif text in a Latin script, start with Tinos. Use its italic face when needed.
+For Japanese or mixed Japanese and Latin text, use Noto Serif JP for a serif design.
+Include a Japanese family for Latin text only when the design requires it.
+For bold handwritten signs, compare Permanent Marker with Caveat.
 Check [the family license](https://github.com/google/fonts) before distribution.
 
 For automatic matching, follow [Typesetting](../../subtitle-typesetting/references/files.md#select-an-approved-family).
