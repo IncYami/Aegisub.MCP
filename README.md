@@ -376,7 +376,7 @@ During translation, retain existing master compositions. Never run fitting autom
 ### Select a family by visual similarity
 
 For a new sign, supply `video_path` and `mode: "create"` to `analyze_typesetting`.
-Pass a short list of approved family names, for example `"font_candidates": ["Lato", "Tinos", "Oswald"]`.
+Pass a short list of approved family names, for example `"font_candidates": ["Lato", "Tinos", "Teko"]`.
 The [project list](templates/skills/subtitle-technical/references/fonts.md#approved-sign-families) guides the caller.
 The server treats the supplied list as the complete selection. It does not read project instructions.
 

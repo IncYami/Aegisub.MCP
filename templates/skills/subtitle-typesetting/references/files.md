@@ -75,7 +75,7 @@ Keep `\N`, `\n`, and `\h` in their original sequence by default. If the project 
 
 For a new sign, use the [approved families](../../subtitle-technical/references/fonts.md#approved-sign-families).
 Pass only suitable names in `font_candidates`. Use `mode: "create"` with `video_path`.
-For example, set `"font_candidates": ["Lato", "Tinos", "Oswald"]` for printed labels.
+For example, set `"font_candidates": ["Lato", "Tinos", "Teko"]` for printed labels.
 Use 1 to 8 distinct families. Put the preferred family first for ties.
 Use `fonts_dir` to supply local files. Do not use a directory listing as the candidate list.
 
