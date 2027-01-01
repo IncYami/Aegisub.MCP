@@ -68,7 +68,7 @@ Use this option for static signs when the original must stay visible. Prefer it 
 
 - For one shot between 250 ms and 15 seconds, set `track_motion: true` with `video_path`. Omit `target` and `min_scale_x`.
 - Inspect the region first. Use the same sample, offset and region for `create`. Keep approved wording and timing.
-- Check the seven targets in `motion.samples`. Use `\move` for linear travel and `\t` for rotation or uniform zoom.
+- Check the confirmed targets in `motion.samples`. Use motion tags only when `motion.supported` is true.
 - If tracking fails, check cuts, occlusions and competing regions. Never force a match or split the event without authorization.
 - Render the approved edit again. Check the full interval when possible. Never apply tracking during translation alone.
 
@@ -206,7 +206,9 @@ Use PlayRes units for both rectangles. Leave a small clear margin around the sou
 The server checks the background and ink at the selected time and near both ends.
 For a static mask, check the returned `target` against the source. Refinement can exclude a nearby rule or a separate block of text.
 If the result excludes required text, select a more precise rectangle. Preserve nearby graphics and identifiers.
-With `track_motion`, it checks seven samples and supports linear translation. Inspect rotation, zoom, texture, and changing colors manually.
+With `track_motion`, the server checks seven samples. It can match visible image patches during a short occlusion. Some samples can still be missing.
+Check `motion.supported` before using the tags. If it is false, inspect the confirmed samples and warnings. The server withholds lettering and masks in this case.
+Check the motion at entry, midpoint, exit, and across the hidden area. Confirm possible scene cuts against the video.
 If a check fails, read the warnings. A text fit does not guarantee a mask.
 A mask can hide nearby artwork. Check all three views with `render_frames`.
 

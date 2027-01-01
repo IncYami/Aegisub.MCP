@@ -78,6 +78,38 @@ fn normalize_angle(mut angle: f64) -> f64 {
 }
 
 pub(super) fn fit(points: &[Point], duration: u64, anchor: usize) -> super::Result<Motion> {
+    fit_with_position_tolerance(points, duration, anchor, POSITION_TOLERANCE)
+}
+
+/// Image matching measures displacement with raster quantization. Keep the
+/// shape constant and allow a small position residual for that measurement.
+pub(super) fn fit_translation(
+    points: &[Point],
+    duration: u64,
+    anchor: usize,
+    tolerance: f64,
+) -> super::Result<Motion> {
+    let reference = points
+        .get(anchor)
+        .ok_or_else(|| super::error("Motion anchor is outside the sample list"))?;
+    let fixed: Vec<_> = points
+        .iter()
+        .map(|point| Point {
+            width: reference.width,
+            height: reference.height,
+            angle: reference.angle,
+            ..*point
+        })
+        .collect();
+    fit_with_position_tolerance(&fixed, duration, anchor, tolerance)
+}
+
+fn fit_with_position_tolerance(
+    points: &[Point],
+    duration: u64,
+    anchor: usize,
+    position_tolerance: f64,
+) -> super::Result<Motion> {
     if duration == 0 || points.len() < 2 {
         return Err(super::error(
             "Motion fitting needs a positive duration and at least two points",
@@ -139,7 +171,7 @@ pub(super) fn fit(points: &[Point], duration: u64, anchor: usize) -> super::Resu
         .zip(unwrapped_angles.iter())
         .map(|(point, angle)| (angle - angle_line.at(point.ms as f64)).abs())
         .fold(0.0, f64::max);
-    if position_error > POSITION_TOLERANCE
+    if position_error > position_tolerance
         || angle_error > ANGLE_TOLERANCE
         || points.iter().any(|p| {
             let ratio = zoom.at(p.ms as f64);

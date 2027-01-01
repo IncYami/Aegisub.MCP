@@ -776,8 +776,12 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
     } else {
         None
     };
+    let unsupported_motion = motion.as_ref().is_some_and(|track| !track.supported);
+    if let Some(warning) = motion.as_ref().and_then(|track| track.warning.as_ref()) {
+        warnings.push(warning.clone());
+    }
     let mut mask = None;
-    if args.generate_mask {
+    if args.generate_mask && !unsupported_motion {
         let source = args.mask_target.as_ref().unwrap_or(t);
         if source.width == 0
             || source.height == 0
@@ -837,7 +841,7 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
     let draw = |id, raw: &str, time| plan.draw_sign(id, raw, time, chosen_variant.as_ref());
     let mut proposal = None;
     let mut group_proposals = std::collections::BTreeMap::new();
-    let mut fit_failed = false;
+    let mut fit_failed = unsupported_motion;
     let fits = |b: &PixelRect| within(b, t) && !edge(b, size);
     if grouped {
         let attempt = fit_group(
@@ -861,7 +865,7 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
             fit_failed = true;
             warnings.push("No common font size fits. Check the spacing or split long labels at a phrase boundary.".into());
         }
-    } else if !matches!(args.mode, TypesettingMode::Inspect) {
+    } else if !matches!(args.mode, TypesettingMode::Inspect) && !unsupported_motion {
         let data = super::global::parse(&doc.content);
         if !data.malformed.is_empty()
             || !data.duplicate_styles.is_empty()

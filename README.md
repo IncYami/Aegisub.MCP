@@ -572,7 +572,10 @@ Use PlayRes units for both rectangles. Leave a small clear margin around the sou
 The server checks the background and ink at the selected time and near both ends.
 For a static mask, check the returned `target` against the source. Refinement can exclude a nearby rule or a separate block of text.
 If the result excludes required text, select a more precise rectangle. Preserve nearby graphics and identifiers.
-With `track_motion`, it checks seven samples and supports linear translation. Inspect rotation, zoom, texture, and changing colors manually.
+With `track_motion`, the server checks seven samples in one shot. Its translation tracker compares visible image patches. Brief occlusions can leave gaps in the confirmed samples.
+Read `motion.supported` before using `motion.tags`. The report needs at least five confirmed samples and permits at most one missed sample per gap or interval edge.
+If the evidence does not support the full interval, the report retains the confirmed samples. The server withholds motion tags, lettering, and masks.
+Review cuts, rotation, and zoom in the composite. The server checks possible cuts between neighboring samples.
 If a check fails, read the warnings. A text fit does not guarantee a mask.
 A mask can hide nearby artwork. Check all three views with `render_frames`.
 
@@ -603,11 +606,11 @@ Keep the same video, offset, sample and selected region when you request a propo
 }
 ```
 
-The tracker matches detected regions in both directions from the reference frame. It samples seven times within the event.
+The tracker checks seven times in both directions from the reference frame. It compares detected regions and visible image patches.
 It estimates linear displacement, rotation and uniform zoom. Stationary signs use `\pos`. Moving signs use `\move`.
 A change in tilt or scale uses one `\t` with event-relative times.
 The `motion` report lists sample times and rectangles. `max_error_px` gives the largest per-axis position residual in script pixels.
-A proposal must fit at all seven samples. The ordinary `bounds` field describes the reference sample.
+A proposal must fit at all confirmed samples. The ordinary `bounds` field describes the reference sample. Preview gaps and interval edges before applying the proposal.
 Tracking stops for suspected cuts, lost or ambiguous matches, or inconsistent trajectories. Check the source before changing the interval.
 No operation splits events or writes the proposal. Apply approved changes with `update_ass_events`.
 Sampling can miss brief changes between frames. Review the saved composite at playback speed, especially for variable frame rates.

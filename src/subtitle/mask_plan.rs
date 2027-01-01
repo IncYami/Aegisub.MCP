@@ -43,6 +43,9 @@ impl Request<'_> {
         let Some(track) = self.motion else {
             return Ok((first, last));
         };
+        if !track.supported {
+            return Err("No verified motion is available for the mask.");
+        }
         if track.transforming || track.tags.contains("\\frz") {
             return Err("Check rotated or scaled lettering manually.");
         }
@@ -206,6 +209,8 @@ mod tests {
         };
         let motion = motion::Report {
             tags: String::new(),
+            supported: true,
+            warning: None,
             moving: true,
             transforming: false,
             max_error_px: 0.,
@@ -234,6 +239,8 @@ mod tests {
         let transformed = motion::Report {
             transforming: true,
             tags: String::new(),
+            supported: true,
+            warning: None,
             moving: true,
             max_error_px: 0.,
             samples: vec![],
