@@ -278,6 +278,62 @@ fn largest<T>(
     Ok(best)
 }
 
+fn top_center_target(size: (u32, u32)) -> TargetRect {
+    TargetRect {
+        x: size.0 / 20,
+        y: size.1 / 24,
+        width: size.0 - 2 * (size.0 / 20),
+        height: (size.1 / 17).max(15).min(size.1 - size.1 / 24),
+    }
+}
+
+struct FixedTopFit<'a, F> {
+    id: usize,
+    prefix: &'a str,
+    suffix: &'a str,
+    lo: u32,
+    hi: u32,
+    sample_ms: u64,
+    target: &'a TargetRect,
+    size: (u32, u32),
+    obstacles: &'a [collision::Obstacle],
+    pad: u32,
+    appearance: &'a typography::Appearance,
+    draw: &'a F,
+}
+
+fn fit_fixed_top<F>(fit: FixedTopFit<'_, F>) -> Result<Option<(TypesettingProposal, PixelRect)>>
+where
+    F: Fn(usize, &str, u64) -> Result<image::RgbaImage>,
+{
+    largest(fit.lo, fit.hi, |font_size| {
+        let raw_text = format!(
+            "{}\\fs{font_size}{}{}",
+            fit.prefix,
+            fit.appearance.complementary_tags(font_size),
+            fit.suffix
+        );
+        let Some(bounds) = alpha_bounds(&(fit.draw)(fit.id, &raw_text, fit.sample_ms)?) else {
+            return Ok(None);
+        };
+        if !within(&bounds, fit.target) || edge(&bounds, fit.size) {
+            return Ok(None);
+        }
+        if !collision::hits(&bounds, fit.obstacles, fit.pad).is_empty() {
+            return Ok(None);
+        }
+        Ok(Some((
+            TypesettingProposal {
+                id: fit.id,
+                raw_text,
+                font_size,
+                scale_x: None,
+            },
+            bounds,
+        )))
+    })
+}
+
 fn validate_ids(ids: &[usize], limit: usize) -> Result<()> {
     if ids.is_empty()
         || ids.len() > limit
@@ -805,7 +861,6 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
         )? {
             Ok(value) => {
                 mask = Some(value);
-                warnings.push("Preview the mask below the lettering. Check nearby artwork and unsampled frames before use.".into());
             }
             Err(reason) => warnings.push(format!("No mask proposed. {reason}")),
         }
@@ -842,6 +897,7 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
     let mut proposal = None;
     let mut group_proposals = std::collections::BTreeMap::new();
     let mut fit_failed = unsupported_motion;
+    let mut used_top_fallback = false;
     let fits = |b: &PixelRect| within(b, t) && !edge(b, size);
     if grouped {
         let attempt = fit_group(
@@ -1014,6 +1070,54 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
                 };
                 blocked.extend(moving_blocked);
             }
+            if best.is_none()
+                && motion.as_ref().is_some_and(|track| track.supported)
+                && selected.is_some()
+                && collision::is_sign(&event.style, &args.sign_styles)
+            {
+                let top = top_center_target(size);
+                let (x, y) = (top.x + top.width / 2, top.y + top.height / 2);
+                let track = motion.as_ref().unwrap();
+                let video = args.video_path.as_deref().unwrap();
+                let top_frames = track
+                    .samples
+                    .iter()
+                    .map(|sample| {
+                        super::render::render(
+                            Some(video),
+                            None,
+                            sample.time_ms,
+                            args.offset_ms,
+                            size.0,
+                            size.1,
+                        )
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let appearance = typography::complementary(top_frames.iter(), size, &top);
+                let variant_tags = chosen_variant
+                    .as_ref()
+                    .map_or_else(String::new, |variant| variant.tags());
+                let top_prefix = format!("{{\\an5\\pos({x},{y})\\q2{variant_tags}");
+                if let Some(fitted) = fit_fixed_top(FixedTopFit {
+                    id: event.id,
+                    prefix: &top_prefix,
+                    suffix: &suffix,
+                    lo,
+                    hi,
+                    sample_ms,
+                    target: &top,
+                    size,
+                    obstacles: &obstacles,
+                    pad,
+                    appearance: &appearance,
+                    draw: &draw,
+                })? {
+                    best = Some(fitted);
+                    used_top_fallback = true;
+                    mask = None;
+                    warnings.push("The moving sign does not fit near its source. Used fixed top-center placement; the source lettering remains visible. Preview the composite across the full shot.".into());
+                }
+            }
             if let Some((p, b)) = best {
                 proposal = Some(p);
                 bounds = Some(b);
@@ -1039,13 +1143,26 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
     if Document::open(path)?.revision != doc.revision {
         return Err(error("Revision changed during analysis"));
     }
+    if mask.is_some() {
+        warnings.push("Preview the mask below the lettering. Check nearby artwork and unsampled frames before use.".into());
+    }
+    let output_target = if used_top_fallback {
+        top_center_target(size)
+    } else {
+        t.clone()
+    };
+    let output_fits = !fit_failed
+        && overlaps.is_empty()
+        && bounds
+            .as_ref()
+            .is_some_and(|b| within(b, &output_target) && !edge(b, size));
     Ok(TypesettingResult {
         revision: doc.revision,
         event_id: event.id,
         mode: args.mode,
-        target: Some(t.clone()),
+        target: Some(output_target),
         source_target: None,
-        fits: !fit_failed && overlaps.is_empty() && bounds.as_ref().is_some_and(fits),
+        fits: output_fits,
         motion,
         mask,
         masks,
@@ -1260,5 +1377,44 @@ mod tests {
             uppercase_visible_text(r"às\hvezes\Nação"),
             r"ÀS\hVEZES\NAÇÃO"
         );
+    }
+
+    #[test]
+    fn fixed_top_fallback_uses_static_uppercase_text_and_checks_the_target() {
+        let size = (320, 180);
+        let target = top_center_target(size);
+        let draw = |_: usize, raw: &str, _: u64| {
+            assert!(raw.contains(r"\an5\pos(160,"));
+            assert!(raw.contains(r"\fs18"));
+            assert!(!raw.contains(r"\move(") && !raw.contains(r"\t("));
+            assert!(raw.ends_with("}LABEL"));
+            let mut image = image::RgbaImage::new(size.0, size.1);
+            for y in 12..20 {
+                for x in 145..175 {
+                    image.put_pixel(x, y, image::Rgba([255; 4]));
+                }
+            }
+            Ok(image)
+        };
+        let appearance = typography::complementary(std::iter::empty(), size, &target);
+        let fitted = fit_fixed_top(FixedTopFit {
+            id: 7,
+            prefix: r"{\an5\pos(160,16)\q2",
+            suffix: "}LABEL",
+            lo: 18,
+            hi: 18,
+            sample_ms: 500,
+            target: &target,
+            size,
+            obstacles: &[],
+            pad: 0,
+            appearance: &appearance,
+            draw: &draw,
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(fitted.0.id, 7);
+        assert_eq!(fitted.0.font_size, 18);
+        assert!(within(&fitted.1, &target));
     }
 }

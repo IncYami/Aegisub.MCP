@@ -275,14 +275,7 @@ impl Scene<'_> {
             );
         }
         let mut top_fallbacks = std::collections::BTreeSet::new();
-        let top = TargetRect {
-            x: self.size.0 / 20,
-            y: self.size.1 / 24,
-            width: self.size.0 - 2 * (self.size.0 / 20),
-            height: (self.size.1 / 17)
-                .max(15)
-                .min(self.size.1 - self.size.1 / 24),
-        };
+        let top = super::top_center_target(self.size);
         let mut planned = BTreeMap::new();
         if args.complementary {
             for ((item, member), source) in items.iter().zip(&mut members).zip(&sources) {

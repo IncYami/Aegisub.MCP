@@ -611,6 +611,7 @@ It estimates linear displacement, rotation and uniform zoom. Stationary signs us
 A change in tilt or scale uses one `\t` with event-relative times.
 The `motion` report lists sample times and rectangles. `max_error_px` gives the largest per-axis position residual in script pixels.
 A proposal must fit at all confirmed samples. The ordinary `bounds` field describes the reference sample. Preview gaps and interval edges before applying the proposal.
+If motion is supported but text does not fit near the source for the full track, the server tries a fixed top-center proposal. It checks the top area against every confirmed video sample and active sign collisions. The proposal uses uppercase text and an ink with sampled contrast. It does not use a moving mask, so the source lettering remains visible. Check the complete shot before applying it.
 Tracking stops for suspected cuts, lost or ambiguous matches, or inconsistent trajectories. Check the source before changing the interval.
 No operation splits events or writes the proposal. Apply approved changes with `update_ass_events`.
 Sampling can miss brief changes between frames. Review the saved composite at playback speed, especially for variable frame rates.
