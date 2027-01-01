@@ -4,31 +4,22 @@ A local MCP server written in Rust for reading and editing ASS `Dialogue` events
 
 ## Code layout
 
-| Module | Responsibility |
-| --- | --- |
-| `src/subtitle/ass.rs` | Parse ASS, locate events, and separate visible text from override blocks while preserving the original bytes. |
-| `src/subtitle/query.rs` | Build event views, search results, and paginated responses. |
-| `src/subtitle/edit.rs` | Validate replacements and atomically write individual or batch edits. |
-| `src/subtitle/automation/gradient.rs` | Detect per-character effects and rebuild supported static and animated gradients. |
-| `src/subtitle/context.rs` | Align external context tracks with the master track by time. |
-| `src/subtitle/group.rs` | Group exact visible text across a subtitle and apply one translation to every safe occurrence. |
-| `src/subtitle/timed_text.rs` | Parse simple SRT and WebVTT cues while retaining their byte ranges. |
-| `src/subtitle/autosave.rs` | Serialize writes across MCP processes and preserve the previous subtitle with each edit. |
-| `src/subtitle/ass_creation.rs` | Create an empty ASS script with a configurable base style. |
-| `src/subtitle/event_import.rs` | Copy source subtitle cues into ASS Dialogue events. |
-| `src/subtitle/direct_events.rs` | Validate and create ASS Dialogue events from raw timing and text fields. |
-| `src/subtitle/ass_lines.rs` | Read ASS Dialogue fields in their declared Format order without rewriting the script. |
-| `src/subtitle/ass_mutation.rs` | Update, delete, move, and restore ASS versions with revision checks and autosaves. |
-| `src/subtitle/audit.rs` | Compare exact ASS revisions and report event and other-section changes. |
-| `src/subtitle/font_collect.rs` | Find installed ASS fonts, check glyph and style availability, and copy original files with organized names. |
-| `src/subtitle/timing.rs` | Analyze subtitle timing against frame timestamps and shot boundaries, cache keyframes/timecodes in `.keyframes/`, and apply reviewed timing patches atomically. |
-| `src/subtitle.rs` | Shared types and interfaces between subtitle modules. |
-| `build.rs` | Index the skill and language templates for inclusion in the executable. |
-| `src/project.rs` | Install the root `AGENTS.md`, four core skills, optional Notes, shared references, Project Knowledge, and one language profile. Preserve existing files. |
-| `src/mcp.rs` | Expose operations as MCP tools. |
-| `src/main.rs` | Start the MCP server over `stdio`. |
+Start in [src/main.rs](src/main.rs) for the stdio entry point. Each top-level module has a directory with a `mod.rs` entry point.
 
-The ASS core does not depend on MCP. Typesetting operations act on ASS events, while project-specific features such as context alignment stay separate.
+| Where to look | Responsibility |
+| --- | --- |
+| [mcp](src/mcp/mod.rs) | Adapt tool calls and responses by feature. The server owns the session and the list of files registered for editing. |
+| [project](src/project/mod.rs) | Install project instructions, skills, shared references, knowledge templates, and the language profile. `build.rs` indexes the bundled templates. |
+| [okf](src/okf/mod.rs) | Discover, search, and validate OKF bundles. See `checks.rs` for format checks and `glossary.rs` for terminology. |
+| [subtitle](src/subtitle/mod.rs) | Read documents and events, compare tracks, group text, apply edits, preserve revisions, and audit changes. `timed_text.rs` handles SRT and WebVTT. |
+| [subtitle/ass](src/subtitle/ass/mod.rs) | Parse ASS fields, create scripts, import cues, edit events, and manage script properties and styles. |
+| [subtitle/automation](src/subtitle/automation/mod.rs) | Detect and rebuild supported character gradients during text edits. |
+| [fonts](src/fonts/mod.rs) | Discover installed faces, check glyph coverage, select variants, and collect font files. |
+| [video](src/video/mod.rs) | Select frames and render previews with FFmpeg and libass. |
+| [timing](src/timing/mod.rs) | Read timecodes and shot boundaries, manage the `.keyframes` cache, propose timing changes, and apply reviewed patches. |
+| [typesetting](src/typesetting/mod.rs) | Fit lettering and coordinate sign placement. See `detection/` for regions, `mask/` for coverings, and `motion/` for tracking. |
+
+For example, follow `analyze_typesetting` from [the MCP adapter](src/mcp/typesetting.rs) to [the composition code](src/typesetting/mod.rs). For tracking changes, start in [motion](src/typesetting/motion/mod.rs). For preview output, start in [video/frames.rs](src/video/frames.rs).
 
 ## Run
 

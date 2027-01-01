@@ -171,7 +171,7 @@ pub(super) fn parse(content: &str, format: SubtitleFormat) -> Result<Vec<Event>>
     Ok(events)
 }
 
-pub(super) fn plain_visible(text: &str) -> Option<String> {
+pub(crate) fn plain_visible(text: &str) -> Option<String> {
     let mut visible = String::new();
     let mut rest = text;
     while let Some(start) = rest.find('<') {

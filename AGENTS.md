@@ -77,26 +77,26 @@ Use these terms consistently. Preserve literal ASS field names and API identifie
 
 ## Layout
 
-- `build.rs` indexes templates for the executable. Include `templates/` in package builds.
-- Keep OKF 0.3 support inside this MCP server. Use `src/okf.rs` for bundle discovery, parsing, search, and validation.
-- Keep format checks in `src/okf/checks.rs` and subtitle-specific rules in `src/okf/glossary.rs`.
-- Keep `search_okf` and `validate_okf` read-only. Test malformed metadata, reserved files, and scoped terms.
-- `src/project.rs` installs skills, shared references, Project Knowledge, and the selected language profile under `.agents/`. It renders `templates/AGENTS.md.in` as the project root `AGENTS.md`. Preserve existing files.
-- `src/mcp.rs` defines the tool interface and adapts arguments for the subtitle core.
-- `src/subtitle/ass.rs` parses ASS syntax and preserves the original structure.
-- `src/subtitle/query.rs` presents events. `edit.rs` validates and writes changes.
-- `src/subtitle/automation/` handles typesetting transformations, including static and animated character gradients.
-- `src/subtitle/context.rs` aligns external tracks by time.
-- `src/subtitle/group.rs` groups exact visible text across styles and times. It applies a translation atomically to eligible group members.
-- `src/subtitle/timed_text.rs` parses SRT and WebVTT cues.
-- `src/subtitle/autosave.rs` creates a timestamped `.ORIGINAL` copy in the sibling `.autosave` directory. It serializes edits across server processes and saves each displaced version.
-- `src/subtitle/ass_creation.rs` creates empty working files with a configurable `Default` style.
-- `src/subtitle/event_import.rs` copies events from a source subtitle. `direct_events.rs` creates new ASS events.
-- `src/subtitle/ass_lines.rs` reads `Dialogue` fields in the declared order for audits and structural edits.
-- `src/subtitle/ass_mutation.rs` updates, deletes, moves, and restores events and versions under revision checks.
-- `src/subtitle/audit.rs` compares exact ASS revisions and reports policy violations without writing.
-- `src/subtitle/font_collect.rs` checks styles, inline tags, installed faces, variants, and glyph coverage. Use DirectWrite on Windows and Fontconfig on other platforms. It copies original files without overwriting existing files. Do not convert fonts, create subsets, or split collections.
-- `src/subtitle/timing.rs` analyzes CFR and VFR timelines and shot boundaries. It can use `ffprobe` and `ffmpeg` and cache results in `.keyframes/`. It applies reviewed timing patches atomically to registered ASS files.
+- Keep one crate and one executable. Give each top-level module a directory and a `mod.rs` entry point.
+- Start the stdio service in `src/main.rs`. Keep tool parameters and response conversion in the matching feature file under `src/mcp/`.
+- Keep the shared editing session and tool registration in `src/mcp/server.rs`. Verify the public contract in `src/mcp/tests.rs`.
+- Put domain logic in the module that owns the operation. Limit cross-module access to required types and functions.
+- Keep unit tests near their implementation. Keep shared fixtures in `tests/fixtures/`.
+- When moving a tool, compare its name, description, schema, defaults, response blocks, and error behavior with the previous version.
+
+| Module | Ownership |
+| --- | --- |
+| `src/project/` | Install the root `AGENTS.md` from `templates/AGENTS.md.in` and project assets under `.agents/`. Preserve existing files. `build.rs` indexes the templates. |
+| `src/okf/` | Keep OKF 0.3 discovery, parsing, search, and validation in the server. Keep format checks in `checks.rs` and terminology rules in `glossary.rs`. Keep both tools read-only. Test malformed metadata, reserved files, missing bundles, and scoped terms. |
+| `src/subtitle/` | Keep document, event, and error types here. Use `query.rs`, `context.rs`, and `group.rs` for event views, track alignment, and groups. Use `timed_text.rs` for SRT and WebVTT. |
+| `src/subtitle/ass/` | Preserve ASS syntax in `parser.rs` and declared field order in `lines.rs`. Use `create.rs`, `events.rs`, `import.rs`, and `mutation.rs` for script and event changes. Keep global properties and styles together. |
+| `src/subtitle/automation/` | Rebuild supported static and animated character gradients during text edits. |
+| `src/fonts/` | Use DirectWrite on Windows and Fontconfig on other platforms. Check styles, inline tags, variants, and glyph coverage. Copy original font files without overwriting or converting them. Preserve font collections. |
+| `src/video/` | Select frames in `frames.rs`. Keep FFmpeg rendering, temporary local fonts, and renderer checks in `render.rs`. |
+| `src/timing/` | Keep CFR and VFR analysis in `analysis.rs`, frame and shot data in `keyframes.rs`, and patch application in `apply.rs`. Preserve the sibling `.keyframes/` cache. |
+| `src/typesetting/` | Keep fitting and sign collisions with composition. Group detection, masks, and motion in their own subdirectories. Return proposals for review. |
+
+Use `subtitle/edit.rs` for text changes and `subtitle/autosave.rs` for serialized writes across processes. Preserve the timestamped original and each displaced version. Use `subtitle/audit.rs` to compare exact revisions without writing.
 
 ## Subtitle integrity
 

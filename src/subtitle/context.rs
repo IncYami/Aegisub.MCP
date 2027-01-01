@@ -27,7 +27,7 @@ pub(super) struct LoadedTrack {
     events: Vec<ContextEvent>,
 }
 
-pub(super) fn parse_ass_time(value: &str) -> Option<u64> {
+pub(crate) fn parse_ass_time(value: &str) -> Option<u64> {
     let parts: Vec<&str> = value.split(':').collect();
     let (hours, minutes, seconds_part) = match parts.as_slice() {
         [minutes, seconds] => (0, *minutes, *seconds),

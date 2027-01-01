@@ -1,5 +1,5 @@
+use super::ass::lines::{AssLine, dialogue_lines, non_dialogue_content};
 use super::ass::{hash, split_tags, strip_blocks};
-use super::ass_lines::{AssLine, dialogue_lines, non_dialogue_content};
 use super::automation::{GradientPlan, is_per_character_effect};
 use super::{Document, Result, error};
 use serde::Serialize;

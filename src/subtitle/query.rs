@@ -50,7 +50,7 @@ pub struct EventFilters {
 }
 
 impl AssEventMetadata {
-    fn from_line(line: &super::ass_lines::AssLine) -> Self {
+    fn from_line(line: &super::ass::lines::AssLine) -> Self {
         let read = |field| line.value(field).map(str::to_owned);
         Self {
             layer: read("Layer"),
@@ -188,8 +188,8 @@ pub fn list_events_filtered(
             let changed = if path.to_ascii_lowercase().ends_with(".ass")
                 && source.to_ascii_lowercase().ends_with(".ass")
             {
-                let current_lines = super::ass_lines::dialogue_lines(&doc.content)?;
-                let old_lines = super::ass_lines::dialogue_lines(&baseline.content)?;
+                let current_lines = super::ass::lines::dialogue_lines(&doc.content)?;
+                let old_lines = super::ass::lines::dialogue_lines(&baseline.content)?;
                 if super::audit::exact_reorder(&old_lines, &current_lines, &baseline, &doc) {
                     return Err(error(
                         "Changed-since does not track event identity after reordering; use audit_subtitle",
@@ -227,7 +227,7 @@ pub fn list_events_filtered(
                 .first()
                 .is_some_and(|e| e.format == SubtitleFormat::Ass))
     {
-        Some(super::ass_lines::dialogue_lines(&doc.content)?)
+        Some(super::ass::lines::dialogue_lines(&doc.content)?)
     } else {
         None
     };
@@ -340,7 +340,7 @@ pub fn get_event_with_options(
         .ok_or_else(|| error(format!("Event {id} not found")))?;
     let mut event_view = view(event, include_raw);
     if include_metadata && event.format == SubtitleFormat::Ass {
-        event_view.metadata = super::ass_lines::dialogue_lines(&doc.content)?
+        event_view.metadata = super::ass::lines::dialogue_lines(&doc.content)?
             .get(event.id - 1)
             .map(AssEventMetadata::from_line);
     }

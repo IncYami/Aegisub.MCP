@@ -1,0 +1,13 @@
+use super::*;
+#[tool_router(router=typesetting_router, vis="pub(crate)")]
+impl SubtitleServer {
+    #[tool(
+        description = "Measure an ASS sign. To keep original lettering visible, use create with video_path and complementary=true. Identify the original with region_id or target. Prefer centered placement below the original. Check adaptive outlines over artwork and alternate positions above or in decorative bands. For recurring signs, use reference_id on a single complementary sign or each batch item. Supply a static sign ID from another scene in the same ASS and approve explicit faces with font_candidates. Check warnings for size or position changes. For 1 to 16 simultaneous static signs, use batch with video_path and either complementary or generate_mask. Map each event to region_id or mask_target. Omit item target for complementary placement or automatic expansion around masks. Use group for a shared size. Check appearance or set match_typography false to skip color, bold and blur estimates. Put event_id first. Read batch_results by event ID. In create mode, use group_targets for 2 to 8 labels with one font size. Put event_id first. Check group_proposals by ASS event ID. Optionally pass 1 to 8 approved font_candidates in create mode with video_path to choose a visually similar local or installed font variant. One variant is selected per group. Results report the approved base family in font_family and the verified face in font_variant. Use the same fonts_dir as render_frames. Check collisions only between signs. Use sign_styles for additional sign styles and collision_padding for spacing. Keep dialogue in previews. Exclude only intentional layers with allow_overlap_ids. Supply target in PlayRes units or video_path to detect text regions, colors and tilt locally. Check detection.rows for candidate IDs in spatial order. Select one region_id for fitting or pass region_ids with inspect and generate_mask for static masks. Create and adapt fit uppercase visible lettering. Set generate_mask with video_path for flat backgrounds, static gradients and fine textures. Draw mask.raw_text first, then each mask.overlays entry in order, then the lettering. Verify refined static mask bounds near rules and adjacent text. Set track_motion for linear movement, rotation and zoom across video samples. Use create for plain approved text. Only use adapt for explicit resizing of a simple positioned sign. Returns proposals without edits or images. Preserve master typesetting during translation."
+    )]
+    pub(super) fn analyze_typesetting(
+        &self,
+        Parameters(args): Parameters<crate::typesetting::TypesettingArgs>,
+    ) -> CallToolResult {
+        tool_result(crate::typesetting::analyze_typesetting(args))
+    }
+}
