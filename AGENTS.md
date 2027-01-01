@@ -93,7 +93,7 @@ Use these terms consistently. Preserve literal ASS field names and API identifie
 | `src/subtitle/automation/` | Rebuild supported static and animated character gradients during text edits. |
 | `src/fonts/` | Use DirectWrite on Windows and Fontconfig on other platforms. Check styles, inline tags, variants, and glyph coverage. Copy original font files without overwriting or converting them. Preserve font collections. |
 | `src/video/` | Select frames in `frames.rs`. Keep FFmpeg rendering, temporary local fonts, and renderer checks in `render.rs`. |
-| `src/timing/` | Keep CFR and VFR analysis in `analysis.rs`, frame and shot data in `keyframes.rs`, and patch application in `apply.rs`. Preserve the sibling `.keyframes/` cache. |
+| `src/timing/` | Keep CFR and VFR analysis in `analysis.rs`, shared frame and shot timelines in `src/video/timeline.rs`, and patch application in `apply.rs`. Preserve the sibling `.keyframes/` cache shared by `analyze_timing` and opt-in temporal typesetting analysis. |
 | `src/typesetting/` | Keep fitting and sign collisions with composition. Group detection, masks, and motion in their own subdirectories. Return proposals for review. |
 
 Use `subtitle/edit.rs` for text changes and `subtitle/autosave.rs` for serialized writes across processes. Preserve the timestamped original and each displaced version. Use `subtitle/audit.rs` to compare exact revisions without writing.

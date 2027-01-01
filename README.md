@@ -16,7 +16,8 @@ Start in [src/main.rs](src/main.rs) for the stdio entry point. Each top-level mo
 | [subtitle/automation](src/subtitle/automation/mod.rs) | Detect and rebuild supported character gradients during text edits. |
 | [fonts](src/fonts/mod.rs) | Discover installed faces, check glyph coverage, select variants, and collect font files. |
 | [video](src/video/mod.rs) | Select frames and render previews with FFmpeg and libass. |
-| [timing](src/timing/mod.rs) | Read timecodes and shot boundaries, manage the `.keyframes` cache, propose timing changes, and apply reviewed patches. |
+| [timing](src/timing/mod.rs) | Read timecodes and shot boundaries, manage the shared `.keyframes` cache, propose timing changes, and apply reviewed patches. |
+| [video timeline](src/video/timeline.rs) | Probe frame timestamps and shot boundaries and manage cached video timelines for timing and temporal typesetting analysis. |
 | [typesetting](src/typesetting/mod.rs) | Fit lettering and coordinate sign placement. See `detection/` for regions, `mask/` for coverings, and `motion/` for tracking. |
 
 For example, follow `analyze_typesetting` from [the MCP adapter](src/mcp/typesetting.rs) to [the composition code](src/typesetting/mod.rs). For tracking changes, start in [motion](src/typesetting/motion/mod.rs). For preview output, start in [video/frames.rs](src/video/frames.rs).
@@ -344,7 +345,7 @@ Use `crop` with x, y, width and height in canvas pixels before scaling. The defa
 Set `include_images: true` to receive PNG content blocks in sample order, up to 6 MiB per batch.
 The default response contains metadata only. Verify fonts, rotated video and complex animation separately.
 
-For a new sign, start with approved text in one timed ASS event. Call `analyze_typesetting` with a confirmed target in PlayRes units.
+For a new sign, start with approved text in one timed ASS event. Call `analyze_typesetting` with a confirmed target in PlayRes units. For temporal analysis, opt in with `temporal: true` and `video_path`, then select one sign with `region_id` or let the analyzer detect it. Temporal mode supports `inspect` and `create`, including `track_motion` when needed. Do not combine it with masks, batches, groups, or complementary placement. It shares the sibling `.keyframes` cache with `analyze_timing` and builds that cache on a miss.
 
 ```json
 {
@@ -593,9 +594,17 @@ Keep the same video, offset, sample and selected region when you request a propo
   "event_id": 12,
   "video_path": "episode.mkv",
   "mode": "create",
-  "track_motion": true
+  "track_motion": true,
+  "temporal": true
 }
 ```
+
+Read the optional `temporal` object. Frame indices start at zero. The first hidden frame is `end_frame_exclusive`.
+Check `single_shot`, `cache_hit`, and the matched frame count. The analyzer checks consecutive frames and up to four extra frames at either edge.
+It preserves brief occlusions at a cut. A region that leaves the screen can lose its match before the last letter disappears.
+Review the entry and exit before you use `temporal.patch` with `apply_timing`. The preview uses the proposed interval.
+Apply only the selected ID against the current revision. Reanalyze after timing changes.
+Temporal analysis leaves the ASS intact. It skips timing proposals for uncertain or cross-cut intervals.
 
 The tracker checks seven times in both directions from the reference frame. It compares detected regions and visible image patches.
 It estimates linear displacement, rotation and uniform zoom. Stationary signs use `\pos`. Moving signs use `\move`.

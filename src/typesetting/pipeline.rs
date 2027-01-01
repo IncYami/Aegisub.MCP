@@ -528,6 +528,7 @@ impl Scene<'_> {
         };
         warnings.push(warning.into());
         Ok(TypesettingResult {
+            temporal: None,
             revision: self.doc.revision.clone(),
             event_id: args.event_id,
             mode: args.mode,

@@ -33,6 +33,12 @@ When you translate a master sign, retain its composition. Check the width again 
 5. Only for an explicit resize, use `adapt` on a simple positioned sign. Preserve existing designs during translation.
 6. For an authorized change, pass only the proposed `id` and `raw_text` to `update_ass_events`. Verify the saved composite.
 
+## Analyze one sign over time
+
+Temporal analysis is opt-in. Set `temporal: true` with `video_path` for one sign and one selected region (`region_id`) or automatic region detection. Use `inspect` or `create`; `track_motion` is supported when needed. Do not combine temporal mode with masks, `batch`, `group_targets`, or complementary placement. The `.keyframes` directory beside the ASS is generated on a cache miss and shared with `analyze_timing`.
+
+The result includes `start_frame`, `end_frame_exclusive`, `single_shot`, and `cache_hit`. It may include `patch: {id, start, end}` for review with `apply_timing`. Fit previews refer to the proposed interval. Analyze and inspect the sign across that interval; preserve uncertain or cross-cut intervals. The tool never writes the ASS. Before applying a reviewed patch, check the current revision and reanalyze. Dialogue is not changed.
+
 ## Place text near the original
 
 Use this option for static signs when the original must stay visible. Prefer it when a mask would hide artwork or texture.

@@ -1,12 +1,11 @@
-use super::{
-    TimingAnalysisOptions, TimingAnalysisResult, TimingProposal, TimingSkipped, keyframes::*,
-};
+use super::{TimingAnalysisOptions, TimingAnalysisResult, TimingProposal, TimingSkipped};
 use crate::subtitle::{
     Document, Event, Result, SubtitleFormat,
     ass::{is_drawing, strip_blocks},
     context::parse_ass_time,
     error, timed_text,
 };
+use crate::video::timeline::*;
 use std::{collections::BTreeSet, path::Path};
 fn has_karaoke_or_transform(raw: &str) -> bool {
     let bytes = raw.as_bytes();
@@ -27,7 +26,7 @@ fn has_karaoke_or_transform(raw: &str) -> bool {
     false
 }
 
-pub(super) fn format_ass_time_us(us: i64) -> String {
+pub(crate) fn format_ass_time_us(us: i64) -> String {
     let clamped = us.max(0);
     let total_cs = (clamped + 5_000) / 10_000;
     let cs = total_cs % 100;
@@ -134,18 +133,16 @@ pub fn analyze_timing(path: &str, options: &TimingAnalysisOptions) -> Result<Tim
     } else if let Some(fps) = &options.fps {
         (FrameTimeline::from_fps(fps)?, "cfr")
     } else if let Some(meta) = &video_cache {
-        if let Some(cached_times) = load_cached_timecodes(meta) {
-            timecodes_cache_path = Some(meta.timecodes_file.display().to_string());
-            (
-                FrameTimeline::from_times_us(cached_times)?,
-                "keyframes_cache_timecodes",
-            )
-        } else {
-            let times_us = probe_video_frames(&meta.canonical_path)?;
-            save_cached_timecodes(meta, &times_us)?;
-            timecodes_cache_path = Some(meta.timecodes_file.display().to_string());
-            (FrameTimeline::from_times_us(times_us)?, "ffprobe")
-        }
+        let (times, hit) = meta.times()?;
+        timecodes_cache_path = Some(meta.timecodes_file.display().to_string());
+        (
+            FrameTimeline::from_times_us(times)?,
+            if hit {
+                "keyframes_cache_timecodes"
+            } else {
+                "ffprobe"
+            },
+        )
     } else {
         return Err(error(
             "Timing analysis requires one of: fps, frame_times_ms, timecodes_path, or video_path",
@@ -174,20 +171,8 @@ pub fn analyze_timing(path: &str, options: &TimingAnalysisOptions) -> Result<Tim
     if shots.is_empty()
         && let Some(meta) = &video_cache
     {
-        if let Some(cached_shots) = load_cached_keyframes(meta, options.scene_threshold) {
-            keyframes_cache_path = Some(meta.keyframes_file.display().to_string());
-            for f in cached_shots {
-                shots.insert(f);
-            }
-        } else {
-            let detected =
-                detect_video_shots(&meta.canonical_path, &timeline, options.scene_threshold)?;
-            save_cached_keyframes(meta, options.scene_threshold, &detected)?;
-            keyframes_cache_path = Some(meta.keyframes_file.display().to_string());
-            for f in detected {
-                shots.insert(f);
-            }
-        }
+        shots.extend(meta.shots(&timeline, options.scene_threshold)?.0);
+        keyframes_cache_path = Some(meta.keyframes_file.display().to_string());
     }
 
     let offset_us = options.video_offset_ms.saturating_mul(1000);

@@ -107,6 +107,10 @@ impl Document {
                 "Supported subtitle extensions: .ass, .ssa, .srt, .vtt",
             ));
         }
+        Self::parse_ass(content, revision)
+    }
+
+    pub(crate) fn parse_ass(content: String, revision: String) -> Result<Self> {
         let mut events = Vec::new();
         let styles = style_defaults(&content);
         let mut in_events = false;

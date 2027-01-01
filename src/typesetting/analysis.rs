@@ -49,6 +49,30 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
     if !(start..end).contains(&sample_ms) {
         return Err(error("Choose sample_ms inside the event"));
     }
+    let mut temporal = None;
+    let mut preview = None;
+    let mut sampled = None;
+    if args.temporal {
+        temporal::validate(&args, event, end - start)?;
+        let video = args.video_path.as_deref().unwrap();
+        let (d, f) = detection::detect(video, sample_ms, args.offset_ms, size, args.region_id)?;
+        if let Some(sign) = d.selected() {
+            let report = temporal::analyze(&args, event, size, sign, sample_ms)?;
+            if let Some(patch) = &report.patch {
+                preview = Some(temporal::preview(&doc, &lines[event.id - 1], patch)?);
+            }
+            temporal = Some(report);
+        }
+        sampled = Some((d, f));
+    }
+    let doc = preview.unwrap_or(doc);
+    let event = &doc.events[args.event_id - 1];
+    let lines = if temporal.as_ref().is_some_and(|r| r.patch.is_some()) {
+        ass_lines::dialogue_lines(&doc.content)?
+    } else {
+        lines
+    };
+    let (start, end) = (frames::ms(&event.start)?, frames::ms(&event.end)?);
     let single_complement = args.complementary && args.batch.is_none();
     if args.reference_id.is_some() && !single_complement {
         return Err(error(
@@ -191,12 +215,26 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
             Some(detection::sample(video, sample_ms, args.offset_ms)?.1),
         ),
         Some(video) => {
-            let (d, f) = detection::detect(video, sample_ms, args.offset_ms, size, args.region_id)?;
+            let (d, f) = match sampled {
+                Some(pair) => pair,
+                None => detection::detect(video, sample_ms, args.offset_ms, size, args.region_id)?,
+            };
             (Some(d), Some(f))
         }
     };
     let mut masks = std::collections::BTreeMap::new();
     let mut warnings = Vec::new();
+    if let Some(report) = &temporal {
+        if let Some(reason) = report.warning {
+            warnings.push(reason.into());
+        }
+        if report.patch.is_some() {
+            warnings.push(
+                "This preview uses the proposed timing. Review the patch before applying it."
+                    .into(),
+            );
+        }
+    }
     if let Some(ids) = &args.region_ids {
         let d = detection
             .as_mut()
@@ -242,6 +280,7 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
         };
         warnings.push(message.into());
         return Ok(TypesettingResult {
+            temporal,
             revision: doc.revision,
             event_id: event.id,
             mode: args.mode,
@@ -289,7 +328,8 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
     } else {
         None
     };
-    let motion = if args.track_motion {
+    let uncertain = temporal.as_ref().is_some_and(|r| r.warning.is_some());
+    let motion = if args.track_motion && !uncertain {
         let (Some(video), Some(first), Some(frame)) =
             (args.video_path.as_deref(), selected, frame.as_ref())
         else {
@@ -307,7 +347,7 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
     } else {
         None
     };
-    let unsupported_motion = motion.as_ref().is_some_and(|track| !track.supported);
+    let unsupported_motion = uncertain || motion.as_ref().is_some_and(|track| !track.supported);
     if let Some(warning) = motion.as_ref().and_then(|track| track.warning.as_ref()) {
         warnings.push(warning.clone());
     }
@@ -512,14 +552,32 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
                 && let Some(initial) = best.take()
             {
                 let mut moving_blocked = std::collections::BTreeSet::new();
-                let mut valid = |raw: &str| -> Result<bool> {
+                let mut valid = |raw: &str, reference: &PixelRect| -> Result<bool> {
+                    // A clipped word can disappear entirely and leave a gap at the edge.
+                    // Pure translation must preserve the original ink dimensions.
+                    let rigid = args.temporal && !raw.contains(r"\t(");
+                    let intact = |b: &PixelRect| {
+                        !edge(b, size)
+                            && (!rigid
+                                || (b.width.abs_diff(reference.width) <= 2
+                                    && b.height.abs_diff(reference.height) <= 2))
+                    };
+                    if args.temporal {
+                        for time in [start, end - 1] {
+                            if !alpha_bounds(&draw(event.id, raw, time)?)
+                                .is_some_and(|b| intact(&b))
+                            {
+                                return Ok(false);
+                            }
+                        }
+                    }
                     for sample in &track.samples {
                         if sample.time_ms == sample_ms {
                             continue;
                         }
                         let check = draw(event.id, raw, sample.time_ms)?;
                         if !alpha_bounds(&check)
-                            .is_some_and(|b| within(&b, &sample.target) && !edge(&b, size))
+                            .is_some_and(|b| within(&b, &sample.target) && intact(&b))
                         {
                             return Ok(false);
                         }
@@ -530,13 +588,13 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
                     moving_blocked.extend(hits);
                     Ok(clear)
                 };
-                best = if valid(&initial.0.raw_text)? {
+                best = if valid(&initial.0.raw_text, &initial.1)? {
                     Some(initial)
                 } else {
                     largest(minimum, initial.0.font_size - 1, |n| {
                         let fit = trial(n, None)?;
-                        if let Some((p, _)) = &fit
-                            && !valid(&p.raw_text)?
+                        if let Some((p, bounds)) = &fit
+                            && !valid(&p.raw_text, bounds)?
                         {
                             return Ok(None);
                         }
@@ -632,6 +690,7 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
             .as_ref()
             .is_some_and(|b| within(b, &output_target) && !edge(b, size));
     Ok(TypesettingResult {
+        temporal,
         revision: doc.revision,
         event_id: event.id,
         mode: args.mode,

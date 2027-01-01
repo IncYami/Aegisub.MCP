@@ -8,7 +8,7 @@ use std::{
     time::UNIX_EPOCH,
 };
 
-pub(super) enum FrameTimeline {
+pub(crate) enum FrameTimeline {
     Rational {
         num: u64,
         den: u64,
@@ -24,7 +24,7 @@ pub(super) enum FrameTimeline {
 }
 
 impl FrameTimeline {
-    pub(super) fn from_fps(spec: &str) -> Result<Self> {
+    pub(crate) fn from_fps(spec: &str) -> Result<Self> {
         let trimmed = spec.trim();
         if let Some((num_s, den_s)) = trimmed.split_once('/') {
             let num: u64 = num_s
@@ -54,7 +54,7 @@ impl FrameTimeline {
         }
     }
 
-    pub(super) fn from_times_us(times_us: Vec<i64>) -> Result<Self> {
+    pub(crate) fn from_times_us(times_us: Vec<i64>) -> Result<Self> {
         if times_us.is_empty() {
             return Err(error("Frame timestamps list cannot be empty"));
         }
@@ -84,7 +84,7 @@ impl FrameTimeline {
         })
     }
 
-    pub(super) fn frame_start_us(&self, frame: usize) -> i64 {
+    pub(crate) fn frame_start_us(&self, frame: usize) -> i64 {
         match self {
             Self::Rational { num, den, .. } => {
                 let numer = (frame as i128) * (*den as i128) * 1_000_000 + (*num as i128 / 2);
@@ -105,7 +105,7 @@ impl FrameTimeline {
         }
     }
 
-    pub(super) fn nearest_frame_boundary(&self, time_us: i64) -> usize {
+    pub(crate) fn nearest_frame_boundary(&self, time_us: i64) -> usize {
         if time_us <= 0 {
             return 0;
         }
@@ -157,7 +157,7 @@ impl FrameTimeline {
     /// Returns the first frame index whose presentation timestamp is >= `time_us`.
     /// For libass/Aegisub half-open `[Start, End)`, this gives the exact first
     /// visible frame for `Start` and the exact first hidden frame for `End`.
-    pub(super) fn first_frame_at_or_after(&self, time_us: i64) -> usize {
+    pub(crate) fn first_frame_at_or_after(&self, time_us: i64) -> usize {
         if time_us <= 0 {
             return 0;
         }
@@ -196,7 +196,7 @@ impl FrameTimeline {
     /// Returns the midpoint timestamp between `frame - 1` and `frame` so that
     /// centisecond rounding in ASS places `Start`/`End` strictly inside
     /// `(T[frame - 1], T[frame]]`, matching Aegisub's frame boundary convention.
-    pub(super) fn boundary_timestamp_us(&self, frame: usize) -> i64 {
+    pub(crate) fn boundary_timestamp_us(&self, frame: usize) -> i64 {
         if frame == 0 {
             return 0;
         }
@@ -204,7 +204,58 @@ impl FrameTimeline {
     }
 }
 
-pub(super) fn parse_timecodes_v2(path: &Path) -> Result<Vec<i64>> {
+/// A cached video frame timeline and its detected scene boundaries.
+pub(crate) struct VideoTimeline {
+    timeline: FrameTimeline,
+    frame_count: usize,
+    scene_boundaries: Vec<usize>,
+    cache_hit: bool,
+}
+
+impl VideoTimeline {
+    /// Load the sibling cache or generate missing frame timestamps and scene boundaries.
+    pub(crate) fn load(ass_path: &Path, video_path: &Path) -> Result<Self> {
+        const SCENE_THRESHOLD: f64 = 0.35;
+        let meta = video_cache_meta(ass_path, video_path)?;
+        let (times_us, times_hit) = meta.times()?;
+        let frame_count = times_us.len();
+        let timeline = FrameTimeline::from_times_us(times_us)?;
+        let (scene_boundaries, cuts_hit) = meta.shots(&timeline, SCENE_THRESHOLD)?;
+        Ok(Self {
+            timeline,
+            frame_count,
+            scene_boundaries,
+            cache_hit: times_hit && cuts_hit,
+        })
+    }
+
+    /// Return the first frame with a presentation timestamp at or after `time_us`.
+    pub(crate) fn first_frame_at_or_after(&self, time_us: i64) -> usize {
+        self.timeline.first_frame_at_or_after(time_us)
+    }
+
+    /// Return the presentation timestamp for a frame index.
+    pub(crate) fn timestamp_us(&self, frame: usize) -> i64 {
+        self.timeline.frame_start_us(frame)
+    }
+
+    /// Return the number of decoded video frames represented by the timeline.
+    pub(crate) fn frame_count(&self) -> usize {
+        self.frame_count
+    }
+
+    /// Return whether both timecodes and scene boundaries came from cache.
+    pub(crate) fn cache_hit(&self) -> bool {
+        self.cache_hit
+    }
+
+    /// Return detected scene boundaries as frame indices.
+    pub(crate) fn scene_boundaries(&self) -> &[usize] {
+        &self.scene_boundaries
+    }
+}
+
+pub(crate) fn parse_timecodes_v2(path: &Path) -> Result<Vec<i64>> {
     let content = fs::read_to_string(path).map_err(|e| {
         error(format!(
             "Cannot read timecodes file {}: {e}",
@@ -239,7 +290,7 @@ pub(super) fn parse_timecodes_v2(path: &Path) -> Result<Vec<i64>> {
     Ok(times_us)
 }
 
-pub(super) fn parse_keyframes_file(path: &Path) -> Result<Vec<usize>> {
+pub(crate) fn parse_keyframes_file(path: &Path) -> Result<Vec<usize>> {
     let content = fs::read_to_string(path).map_err(|e| {
         error(format!(
             "Cannot read keyframes file {}: {e}",
@@ -267,7 +318,7 @@ pub(super) fn parse_keyframes_file(path: &Path) -> Result<Vec<usize>> {
     Ok(frames)
 }
 
-pub(super) fn probe_video_frames(video_path: &Path) -> Result<Vec<i64>> {
+pub(crate) fn probe_video_frames(video_path: &Path) -> Result<Vec<i64>> {
     let output = Command::new("ffprobe")
         .args([
             "-v",
@@ -313,7 +364,7 @@ pub(super) fn probe_video_frames(video_path: &Path) -> Result<Vec<i64>> {
     Ok(times_us)
 }
 
-pub(super) fn detect_video_shots(
+pub(crate) fn detect_video_shots(
     video_path: &Path,
     timeline: &FrameTimeline,
     scene_threshold: f64,
@@ -350,12 +401,12 @@ pub(super) fn detect_video_shots(
     Ok(frames)
 }
 
-pub(super) struct VideoCacheMeta {
-    pub(super) canonical_path: PathBuf,
+pub(crate) struct VideoCacheMeta {
+    pub(crate) canonical_path: PathBuf,
     size: u64,
     mtime_ns: u128,
-    pub(super) keyframes_file: PathBuf,
-    pub(super) timecodes_file: PathBuf,
+    pub(crate) keyframes_file: PathBuf,
+    pub(crate) timecodes_file: PathBuf,
 }
 
 fn ensure_keyframes_dir(subtitle_path: &Path) -> Result<PathBuf> {
@@ -386,7 +437,32 @@ fn ensure_keyframes_dir(subtitle_path: &Path) -> Result<PathBuf> {
     Ok(directory)
 }
 
-pub(super) fn video_cache_meta(subtitle_path: &Path, video_path: &Path) -> Result<VideoCacheMeta> {
+impl VideoCacheMeta {
+    pub(crate) fn times(&self) -> Result<(Vec<i64>, bool)> {
+        if let Some(times) = load_cached_timecodes(self) {
+            return Ok((times, true));
+        }
+        let times = probe_video_frames(&self.canonical_path)?;
+        save_cached_timecodes(self, &times)?;
+        Ok((times, false))
+    }
+
+    pub(crate) fn shots(
+        &self,
+        timeline: &FrameTimeline,
+        threshold: f64,
+    ) -> Result<(Vec<usize>, bool)> {
+        if let Some(frames) = load_cached_keyframes(self, threshold) {
+            return Ok((frames, true));
+        }
+        let mut frames = detect_video_shots(&self.canonical_path, timeline, threshold)?;
+        frames.sort_unstable();
+        frames.dedup();
+        save_cached_keyframes(self, threshold, &frames)?;
+        Ok((frames, false))
+    }
+}
+pub(crate) fn video_cache_meta(subtitle_path: &Path, video_path: &Path) -> Result<VideoCacheMeta> {
     let dir = ensure_keyframes_dir(subtitle_path)?;
     let canonical_path = fs::canonicalize(video_path)
         .map_err(|e| error(format!("Cannot resolve video path: {e}")))?;
@@ -439,7 +515,7 @@ fn write_atomic_cache(path: &Path, prefix: &str, content: &str) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn load_cached_keyframes(
+pub(crate) fn load_cached_keyframes(
     meta: &VideoCacheMeta,
     scene_threshold: f64,
 ) -> Option<Vec<usize>> {
@@ -468,7 +544,7 @@ pub(super) fn load_cached_keyframes(
     parse_keyframes_file(&meta.keyframes_file).ok()
 }
 
-pub(super) fn save_cached_keyframes(
+pub(crate) fn save_cached_keyframes(
     meta: &VideoCacheMeta,
     scene_threshold: f64,
     frames: &[usize],
@@ -489,7 +565,7 @@ pub(super) fn save_cached_keyframes(
     write_atomic_cache(&meta.keyframes_file, ".keyframes-", &out)
 }
 
-pub(super) fn load_cached_timecodes(meta: &VideoCacheMeta) -> Option<Vec<i64>> {
+pub(crate) fn load_cached_timecodes(meta: &VideoCacheMeta) -> Option<Vec<i64>> {
     let content = fs::read_to_string(&meta.timecodes_file).ok()?;
     let expected_size = format!("# video_size: {}", meta.size);
     let expected_mtime = format!("# video_mtime_ns: {}", meta.mtime_ns);
@@ -511,7 +587,7 @@ pub(super) fn load_cached_timecodes(meta: &VideoCacheMeta) -> Option<Vec<i64>> {
     parse_timecodes_v2(&meta.timecodes_file).ok()
 }
 
-pub(super) fn save_cached_timecodes(meta: &VideoCacheMeta, times_us: &[i64]) -> Result<()> {
+pub(crate) fn save_cached_timecodes(meta: &VideoCacheMeta, times_us: &[i64]) -> Result<()> {
     let mut out = String::new();
     out.push_str("# timecode format v2\n");
     out.push_str(&format!(
@@ -525,4 +601,26 @@ pub(super) fn save_cached_timecodes(meta: &VideoCacheMeta, times_us: &[i64]) -> 
         out.push_str(&format!("{ms:.3}\n"));
     }
     write_atomic_cache(&meta.timecodes_file, ".timecodes-", &out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FrameTimeline, VideoTimeline};
+
+    #[test]
+    fn video_timeline_exposes_frame_indices_timestamps_and_boundaries() {
+        let timeline = VideoTimeline {
+            timeline: FrameTimeline::from_times_us(vec![0, 40_000, 83_000]).unwrap(),
+            frame_count: 3,
+            scene_boundaries: vec![0, 2],
+            cache_hit: true,
+        };
+
+        assert_eq!(timeline.first_frame_at_or_after(41_000), 2);
+        assert_eq!(timeline.timestamp_us(1), 40_000);
+        assert_eq!(timeline.timestamp_us(timeline.frame_count()), 126_000);
+        assert_eq!(timeline.frame_count(), 3);
+        assert_eq!(timeline.scene_boundaries(), &[0, 2]);
+        assert!(timeline.cache_hit());
+    }
 }

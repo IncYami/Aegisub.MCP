@@ -20,7 +20,9 @@ mod family;
 mod mask;
 mod motion;
 mod pipeline;
+mod temporal;
 mod typography;
+mod visibility;
 pub use batch::BatchItem;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, schemars::JsonSchema, Serialize)]
@@ -77,6 +79,9 @@ pub struct TypesettingArgs {
     /// Track one sign across seven video samples. Use only with create or inspect.
     #[serde(default)]
     pub track_motion: bool,
+    /// Check one sign against cached frame timestamps, cuts and visible lettering. May create .keyframes.
+    #[serde(default)]
+    pub temporal: bool,
     /// Propose a base drawing and optional overlays for static gradients and fine textures.
     #[serde(default)]
     pub generate_mask: bool,
@@ -122,6 +127,8 @@ pub struct TypesettingProposal {
 
 #[derive(Debug, Serialize)]
 pub struct TypesettingResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temporal: Option<temporal::Report>,
     pub revision: String,
     pub event_id: usize,
     pub mode: TypesettingMode,

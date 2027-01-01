@@ -1,6 +1,7 @@
-use super::{analysis::format_ass_time_us, keyframes::*, *};
+use super::{analysis::format_ass_time_us, *};
 use crate::subtitle::Document;
 use crate::subtitle::{AssTemplateOptions, create_ass, insert_events_from_source};
+use crate::video::timeline::*;
 use std::fs;
 use std::path::PathBuf;
 
@@ -397,6 +398,10 @@ fn uses_sibling_keyframes_cache_for_video_without_probing() {
     )
     .unwrap();
 
+    let shared = VideoTimeline::load(&ass_path, &video_path).unwrap();
+    assert!(shared.cache_hit());
+    assert_eq!(shared.scene_boundaries(), &[100, 124]);
+    assert_eq!(shared.frame_count(), times_us.len());
     assert_eq!(result.timeline_source, "keyframes_cache_timecodes");
     assert_eq!(
         result.keyframes_cache_path.as_deref(),

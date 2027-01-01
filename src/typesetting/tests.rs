@@ -36,6 +36,7 @@ fn libass_fits_a_new_sign_without_changing_the_script() {
     std::fs::write(path, &content).unwrap();
     let revision = crate::subtitle::ass::hash(content.as_bytes());
     let args = TypesettingArgs {
+        temporal: false,
         ass_path: path.into(),
         fonts_dir: None,
         font_candidates: None,

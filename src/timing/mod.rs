@@ -1,9 +1,10 @@
 mod analysis;
 mod apply;
-mod keyframes;
+
 #[cfg(test)]
 mod tests;
 pub use analysis::analyze_timing;
+pub(crate) use analysis::format_ass_time_us;
 pub use apply::apply_timing;
 use serde::Serialize;
 
@@ -50,7 +51,7 @@ impl Default for TimingAnalysisOptions {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct TimingPatch {
     pub id: usize,
     pub start: String,
