@@ -120,7 +120,7 @@ pub(super) fn complementary_targets(
     }
     let (edge_x, edge_y) = edge_margin(size);
     let gap = (h / 100).max(3).min(w / 8);
-    let height = (source.height / 2).clamp((h / 30).max(14), (h / 18).max(18));
+    let regular_height = (source.height / 2).clamp((h / 30).max(14), (h / 18).max(18));
     let max_width = w - edge_x * 2;
     let width = (source.width + source.height.min(w / 10) * 2).clamp(w / 5, max_width);
     let cx = source.x + source.width / 2;
@@ -129,12 +129,18 @@ pub(super) fn complementary_targets(
         .min(cx.saturating_sub(edge_x) * 2)
         .min((w - edge_x).saturating_sub(cx) * 2);
     let cy = source.y + source.height / 2;
+    let top_margin = if source.y < h / 10 {
+        (h / 50).max(2)
+    } else {
+        edge_y
+    };
     let mut ranked = Vec::new();
-    let mut consider = |x: u32, y: u32, width: u32, cost: u32| {
+    let mut consider = |x: u32, y: u32, width: u32, height: u32, cost: u32| {
         if width < 24
+            || height < 14
             || x < edge_x
             || x.saturating_add(width) > w - edge_x
-            || y < edge_y
+            || y < top_margin
             || y.saturating_add(height) > h - edge_y
         {
             return;
@@ -150,9 +156,10 @@ pub(super) fn complementary_targets(
             ranked.push((cost + variance.isqrt() / 2 + edge, area));
         }
     };
-    for (y, cost) in [
-        (source.y + source.height + gap, 0),
-        (source.y.saturating_sub(height + gap), 12),
+    let above_height = regular_height.min(source.y.saturating_sub(gap + top_margin));
+    for (y, height, cost) in [
+        (source.y.saturating_sub(above_height + gap), above_height, 0),
+        (source.y + source.height + gap, regular_height, 12),
     ] {
         // A narrower, offset box can avoid artwork just below one end of a label.
         for (span, penalty) in [(centered_width, 0), (width * 2 / 3, 4), (width / 3, 7)] {
@@ -161,7 +168,7 @@ pub(super) fn complementary_targets(
             } else {
                 cx.saturating_sub(span / 2).clamp(edge_x, w - edge_x - span)
             };
-            consider(x, y, span, cost + penalty);
+            consider(x, y, span, height, cost + penalty);
             if penalty > 0 {
                 let shift = (width / 5).min(source.width / 3);
                 for shifted in [
@@ -169,20 +176,27 @@ pub(super) fn complementary_targets(
                     (x + shift).min(w - edge_x - span),
                 ] {
                     if shifted != x {
-                        consider(shifted, y, span, cost + penalty + 3);
+                        consider(shifted, y, span, height, cost + penalty + 3);
                     }
                 }
             }
         }
     }
+    let height = regular_height;
     let y = cy
         .saturating_sub(height / 2)
         .clamp(edge_y, h - edge_y - height);
     let right = source.x + source.width + gap;
-    consider(right, y, width.min(w.saturating_sub(right + edge_x)), 16);
+    consider(
+        right,
+        y,
+        width.min(w.saturating_sub(right + edge_x)),
+        height,
+        16,
+    );
     let left = source.x.saturating_sub(gap);
     let span = width.min(left.saturating_sub(edge_x));
-    consider(left - span, y, span, 16);
+    consider(left - span, y, span, height, 16);
     ranked.sort_by_key(|(cost, _)| *cost);
     ranked.into_iter().map(|(_, area)| area).collect()
 }
@@ -392,6 +406,17 @@ mod tests {
     }
 
     #[test]
+    fn complementary_targets_try_the_space_above_before_below() {
+        let frame = RgbaImage::from_pixel(320, 180, Rgba([235, 235, 235, 255]));
+        let source = rect(100, 80, 100, 24);
+        let targets = complementary_targets(&frame, (320, 180), &source);
+        assert_eq!(
+            targets.first().map(|r| r.y),
+            Some(source.y - targets[0].height - 3)
+        );
+    }
+
+    #[test]
     fn adaptive_rejects_noisy_edges_but_accepts_a_clear_decorative_band() {
         let mut frame = RgbaImage::from_pixel(640, 360, Rgba([200, 200, 200, 255]));
         for y in 0..360 {
@@ -418,15 +443,15 @@ mod tests {
         let source = rect(38, 70, 60, 30);
         let boxes = complementary_targets(&frame, (320, 180), &source);
         assert_eq!(boxes[0].x + boxes[0].width / 2, 68);
-        assert!(boxes[0].y >= 100);
-        for y in 200..250 {
+        assert!(boxes[0].y + boxes[0].height <= source.y);
+        for y in 90..139 {
             for x in 0..640 {
                 let v = if y / 5 % 2 == 0 { 0 } else { 255 };
                 frame.put_pixel(x, y, Rgba([v, v, v, 255]));
             }
         }
         let boxes = complementary_targets(&frame, (320, 180), &source);
-        assert!(boxes[0].y + boxes[0].height <= source.y);
+        assert!(boxes[0].y >= source.y + source.height);
         assert!(complementary_targets(&frame, (320, 180), &rect(0, 0, 320, 180)).is_empty());
     }
 
@@ -439,8 +464,12 @@ mod tests {
                 frame.put_pixel(x, y, Rgba([v, v, v, 255]));
             }
         }
-        let first = &complementary_targets(&frame, (640, 360), &rect(60, 50, 190, 80))[0];
-        assert!(first.y >= 130 && first.x + first.width <= 155);
+        let targets = complementary_targets(&frame, (640, 360), &rect(60, 50, 190, 80));
+        assert!(
+            targets
+                .iter()
+                .any(|area| area.y >= 130 && area.x + area.width <= 155)
+        );
     }
 
     #[test]

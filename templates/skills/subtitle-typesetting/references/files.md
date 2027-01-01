@@ -44,8 +44,9 @@ Use this option for static signs when the original must stay visible. Prefer it 
    Here, `mask_target` identifies the original lettering. The server does not draw a mask.
    Omit item `target`. Put the primary event first. Use the same `group` for labels that need one size.
 5. Check the proposed `target` and rendered `bounds` against the original.
-   The server prefers a centered label below the original. It can add a contrasting outline over mixed backgrounds.
-   If necessary, it checks the area above, horizontal bands near the frame edges, and other nearby positions.
+   The server prefers clear space directly above the original. It preserves reliable, legible source ink and measurable shadow.
+   It adds a thin contrasting outline only when needed. If local space cannot fit the sign, it tries a centered title area at the top.
+   The top fallback can cross baked artwork, but it still avoids existing ASS signs.
    Keep the proposed outline tags together. Check the lettering at playback size. For a batch, read `batch_results` by event ID.
 6. Preview entry, midpoint, and exit. Check contrast, nearby artwork, and the connection between each label and its original.
    If no position works, check the source rectangles or select a free area manually with normal `create` mode.

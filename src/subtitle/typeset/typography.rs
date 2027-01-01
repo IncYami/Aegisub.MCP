@@ -10,19 +10,41 @@ pub struct Appearance {
     pub outline_rgb: Option<String>,
     pub bold: bool,
     pub blur: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<Shadow>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Shadow {
+    pub color_rgb: String,
+    pub alpha: u8,
+    pub x: f32,
+    pub y: f32,
 }
 
 impl Appearance {
     pub(super) fn complementary_tags(&self, font_size: u32) -> String {
         let ink = self.tags_without_weight();
+        let shadow = self.shadow.as_ref().map_or_else(String::new, |s| {
+            let rgb = parse_rgb(&s.color_rgb).unwrap_or([0, 0, 0]);
+            format!(
+                r"\xshad{:.1}\yshad{:.1}\4c&H{:02X}{:02X}{:02X}&\4a&H{:02X}&",
+                s.x * font_size as f32,
+                s.y * font_size as f32,
+                rgb[2],
+                rgb[1],
+                rgb[0],
+                s.alpha
+            )
+        });
         if let Some(rgb) = self.outline_rgb.as_deref().and_then(parse_rgb) {
             let width = (font_size as f32 / 30.0).clamp(0.6, 5.0);
             format!(
-                r"\bord{width:.1}\3c&H{:02X}{:02X}{:02X}&\3a&H00&\shad0{ink}",
+                r"\bord{width:.1}\3c&H{:02X}{:02X}{:02X}&\3a&H00&\shad0{ink}{shadow}",
                 rgb[2], rgb[1], rgb[0]
             )
         } else {
-            format!(r"\bord0\shad0{ink}")
+            format!(r"\bord0\shad0{ink}{shadow}")
         }
     }
 
@@ -60,8 +82,9 @@ pub(super) fn complementary<'a>(
     let mut worst_dark = 0;
     let mut worst_light = 0;
     let mut balance = 0i32;
-    let mut mid_luma = 0;
-    let mut samples = 0;
+    let dark_rgb = [24, 21, 18];
+    let light_rgb = [250, 248, 244];
+    let sample_count = 32 * 12;
     for frame in frames {
         let mut dark = 0;
         let mut light = 0;
@@ -75,30 +98,112 @@ pub(super) fn complementary<'a>(
                     / u64::from(size.1 * 24);
                 let [r, g, b, _] = frame.get_pixel(x as u32, y as u32).0;
                 let luma = (3 * i32::from(r) + 6 * i32::from(g) + i32::from(b)) / 10;
-                dark += i32::from(luma < 108);
-                light += i32::from(luma > 144);
-                mid_luma += usize::from((96..=160).contains(&luma));
-                samples += 1;
+                dark += i32::from(contrast_ratio(dark_rgb, [r, g, b]) < 4.5);
+                light += i32::from(contrast_ratio(light_rgb, [r, g, b]) < 4.5);
                 balance += luma - 124;
             }
         }
         worst_dark = worst_dark.max(dark);
         worst_light = worst_light.max(light);
     }
-    let (ink, outline, weak) = if balance >= 0 {
-        (DARK, LIGHT, worst_dark)
-    } else {
-        (LIGHT, DARK, worst_light)
-    };
+    let dark_pass = worst_dark * 5 <= sample_count;
+    let light_pass = worst_light * 5 <= sample_count;
+    let (ink, outline, weak) =
+        if (dark_pass && !light_pass) || (dark_pass == light_pass && balance >= 0) {
+            (DARK, LIGHT, worst_dark)
+        } else {
+            (LIGHT, DARK, worst_light)
+        };
     Appearance {
         color_rgb: ink.into(),
-        // Add an edge when a meaningful part of the interval sits in the
-        // middle range, where neither fixed ink has dependable contrast.
-        outline_rgb: (weak * 20 >= 32 * 12 || samples > 0 && mid_luma * 20 >= samples)
-            .then(|| outline.into()),
+        outline_rgb: (weak * 5 > sample_count).then(|| outline.into()),
         bold: false,
         blur: 0.4,
+        shadow: None,
     }
+}
+
+/// Preserve reliable source styling when it remains legible on every destination sample.
+pub(super) fn complementary_with_source<'a>(
+    frames: impl Iterator<Item = &'a RgbaImage>,
+    size: (u32, u32),
+    area: &TargetRect,
+    source: Option<&Appearance>,
+) -> Appearance {
+    let frames: Vec<_> = frames.collect();
+    let mut result = complementary(frames.iter().copied(), size, area);
+    let Some(source) = source else { return result };
+    let Some(ink) = parse_rgb(&source.color_rgb) else {
+        return result;
+    };
+    let mut contrast_ok = true;
+    let mut outlines =
+        [[0, 0, 0], [255, 255, 255]].map(|color| (color, contrast_ratio(color, ink) >= 3.0));
+    for frame in &frames {
+        let sx = frame.width() as f64 / size.0 as f64;
+        let sy = frame.height() as f64 / size.1 as f64;
+        let x0 = (area.x as f64 * sx).floor() as u32;
+        let y0 = (area.y as f64 * sy).floor() as u32;
+        let x1 = ((area.x + area.width) as f64 * sx).ceil() as u32;
+        let y1 = ((area.y + area.height) as f64 * sy).ceil() as u32;
+        let mut count = 0;
+        let mut ink_failures = 0;
+        let mut edge_failures = [0; 2];
+        for y in (y0..y1.min(frame.height())).step_by(3) {
+            for x in (x0..x1.min(frame.width())).step_by(3) {
+                let p = frame.get_pixel(x, y).0;
+                let bg = [p[0], p[1], p[2]];
+                count += 1;
+                ink_failures += usize::from(contrast_ratio(ink, bg) < 4.5);
+                for (failed, (edge, _)) in edge_failures.iter_mut().zip(outlines) {
+                    *failed += usize::from(contrast_ratio(edge, bg) < 3.0);
+                }
+            }
+        }
+        // Ignore sparse marks or isolated seams. Check each frame separately.
+        contrast_ok &= count > 0 && ink_failures * 5 <= count;
+        for ((_, ok), failed) in outlines.iter_mut().zip(edge_failures) {
+            *ok &= count > 0 && failed * 5 <= count;
+        }
+    }
+    if contrast_ok || outlines.iter().any(|(_, ok)| *ok) {
+        result.color_rgb = source.color_rgb.clone();
+        result.bold = source.bold;
+        result.blur = source.blur;
+        result.shadow = source.shadow.clone();
+        result.outline_rgb = if contrast_ok {
+            None
+        } else {
+            outlines
+                .iter()
+                .filter(|(_, ok)| *ok)
+                .max_by(|(a, _), (b, _)| {
+                    contrast_ratio(*a, ink).total_cmp(&contrast_ratio(*b, ink))
+                })
+                .map(|(edge, _)| format!("#{:02X}{:02X}{:02X}", edge[0], edge[1], edge[2]))
+        };
+    }
+    result
+}
+
+fn luminance(rgb: [u8; 3]) -> f64 {
+    let mut channels = rgb.map(|v| v as f64 / 255.0);
+    for channel in &mut channels {
+        *channel = if *channel <= 0.04045 {
+            *channel / 12.92
+        } else {
+            ((*channel + 0.055) / 1.055).powf(2.4)
+        };
+    }
+    0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
+}
+
+fn contrast_ratio(a: [u8; 3], b: [u8; 3]) -> f64 {
+    let (hi, lo) = (
+        luminance(a).max(luminance(b)),
+        luminance(a).min(luminance(b)),
+    );
+    (hi + 0.05) / (lo + 0.05)
 }
 
 /// Estimate the source ink color, relative stroke weight, and edge softness.
@@ -108,6 +213,16 @@ pub(super) fn estimate(
     size: (u32, u32),
     mask: &TargetRect,
     background_rgb: &str,
+) -> Option<Appearance> {
+    estimate_ink(frame, size, mask, background_rgb, 30)
+}
+
+fn estimate_ink(
+    frame: &RgbaImage,
+    size: (u32, u32),
+    mask: &TargetRect,
+    background_rgb: &str,
+    maximum_edge_ratio: usize,
 ) -> Option<Appearance> {
     if size.0 == 0 || size.1 == 0 || frame.width() == 0 || frame.height() == 0 {
         return None;
@@ -171,7 +286,7 @@ pub(super) fn estimate(
             }
         }
     }
-    if cluster_count < 6 || strong_count > cluster_count as usize * 30 {
+    if cluster_count < 6 || strong_count > cluster_count as usize * maximum_edge_ratio {
         return None;
     }
     let color = [
@@ -212,6 +327,137 @@ pub(super) fn estimate(
         bold,
         outline_rgb: None,
         blur,
+        shadow: None,
+    })
+}
+
+/// Estimate source lettering against the median color on its crop boundary.
+/// This avoids treating a large colored card background as the lettering.
+pub(super) fn estimate_source(
+    frame: &RgbaImage,
+    size: (u32, u32),
+    source: &TargetRect,
+) -> Option<Appearance> {
+    if size.0 == 0 || size.1 == 0 || frame.width() == 0 || frame.height() == 0 {
+        return None;
+    }
+    let sx = frame.width() as f64 / size.0 as f64;
+    let sy = frame.height() as f64 / size.1 as f64;
+    let x0 = (source.x as f64 * sx).floor() as u32;
+    let y0 = (source.y as f64 * sy).floor() as u32;
+    let x1 = ((source.x + source.width) as f64 * sx).ceil() as u32;
+    let y1 = ((source.y + source.height) as f64 * sy).ceil() as u32;
+    if x1 <= x0 || y1 <= y0 || x1 > frame.width() || y1 > frame.height() {
+        return None;
+    }
+    let mut channels = [Vec::new(), Vec::new(), Vec::new()];
+    for y in y0..y1 {
+        for x in x0..x1 {
+            if x != x0 && x + 1 != x1 && y != y0 && y + 1 != y1 {
+                continue;
+            }
+            let p = frame.get_pixel(x, y).0;
+            for c in 0..3 {
+                channels[c].push(p[c]);
+            }
+        }
+    }
+    let mut background = [0; 3];
+    for c in 0..3 {
+        channels[c].sort_unstable();
+        background[c] = *channels[c].get(channels[c].len() / 2)?;
+    }
+    let crop = image::imageops::crop_imm(frame, x0, y0, x1 - x0, y1 - y0).to_image();
+    if let Some(palette) = crate::subtitle::palette::estimate(&crop) {
+        background = palette.background;
+    }
+    let background_text = format!(
+        "#{:02X}{:02X}{:02X}",
+        background[0], background[1], background[2]
+    );
+    let mut found = estimate_ink(frame, size, source, &background_text, 96)?;
+    found.shadow = estimate_shadow(
+        frame,
+        size,
+        source,
+        parse_rgb(&found.color_rgb)?,
+        background,
+    );
+    Some(found)
+}
+
+fn estimate_shadow(
+    frame: &RgbaImage,
+    size: (u32, u32),
+    source: &TargetRect,
+    ink: [u8; 3],
+    background: [u8; 3],
+) -> Option<Shadow> {
+    let sx = frame.width() as f64 / size.0 as f64;
+    let sy = frame.height() as f64 / size.1 as f64;
+    let x0 = (source.x as f64 * sx).floor() as u32;
+    let y0 = (source.y as f64 * sy).floor() as u32;
+    let x1 = ((source.x + source.width) as f64 * sx).ceil() as u32;
+    let y1 = ((source.y + source.height) as f64 * sy).ceil() as u32;
+    if x1 > frame.width() || y1 > frame.height() {
+        return None;
+    }
+    let step = (((x1 - x0) as f64 * (y1 - y0) as f64 / 12_000.0)
+        .sqrt()
+        .ceil() as u32)
+        .max(1);
+    let mut best: Option<(usize, i32, i32, [u64; 3])> = None;
+    let mut support = [[0usize; 13]; 13];
+    for dy in -6i32..=6 {
+        for dx in -6i32..=6 {
+            if dx == 0 && dy == 0 {
+                continue;
+            }
+            let mut count = 0usize;
+            let mut sum = [0u64; 3];
+            for y in y0.max(6)..y1.saturating_sub(6) {
+                for x in x0.max(6)..x1.saturating_sub(6) {
+                    if !(x - x0).is_multiple_of(step) || !(y - y0).is_multiple_of(step) {
+                        continue;
+                    }
+                    let p = frame.get_pixel(x, y).0;
+                    if distance([p[0], p[1], p[2]], ink) > 28.0 {
+                        continue;
+                    }
+                    let xx = (x as i32 + dx) as u32;
+                    let yy = (y as i32 + dy) as u32;
+                    let q = frame.get_pixel(xx, yy).0;
+                    let color = [q[0], q[1], q[2]];
+                    if distance(color, ink) < 32.0 || distance(color, background) < 14.0 {
+                        continue;
+                    }
+                    count += 1;
+                    for c in 0..3 {
+                        sum[c] += color[c] as u64;
+                    }
+                }
+            }
+            if best.as_ref().is_none_or(|b| count > b.0) {
+                best = Some((count, dx, dy, sum));
+            }
+            support[(dy + 6) as usize][(dx + 6) as usize] = count;
+        }
+    }
+    let (count, dx, dy, sum) = best?;
+    let opposite = support[(6 - dy) as usize][(6 - dx) as usize];
+    if count < 18 || count * 3 < opposite * 4 {
+        return None;
+    }
+    let color = sum.map(|c| (c / count as u64) as u8);
+    // A small shift toward the backdrop often comes from antialiasing.
+    if distance(color, background) < 45.0 {
+        return None;
+    }
+    Some(Shadow {
+        color_rgb: format!("#{:02X}{:02X}{:02X}", color[0], color[1], color[2]),
+        alpha: 96,
+        x: dx as f32 / (source.height.max(1) as f32 * sy as f32),
+        y: dy as f32 / (source.height.max(1) as f32 * sy as f32),
     })
 }
 
@@ -334,7 +580,7 @@ mod tests {
             style(vec![&border, &border, &paper]).outline_rgb.as_deref(),
             Some("#181512")
         );
-        let gray = RgbaImage::from_pixel(120, 80, Rgba([128, 128, 128, 255]));
+        let gray = RgbaImage::from_pixel(120, 80, Rgba([118, 118, 118, 255]));
         let uncertain = style(vec![&gray]);
         assert!(uncertain.outline_rgb.is_some());
         assert!(uncertain.complementary_tags(60).contains(r"\bord2.0"));
@@ -356,6 +602,7 @@ mod tests {
                     outline_rgb: None,
                     bold: id != 1,
                     blur: id as f32 / 5.0,
+                    shadow: None,
                 },
             );
         }
@@ -373,6 +620,40 @@ mod tests {
         let found = estimate(&image, (120, 80), &target(), "#182028").unwrap();
         assert_eq!(found.color_rgb, "#EFDAAD");
         assert!(found.tags().contains("\\1c&HADDAEF&"));
+    }
+
+    #[test]
+    fn preserves_source_ink_on_green_and_emits_only_measured_shadow() {
+        let green = RgbaImage::from_pixel(120, 80, Rgba([30, 150, 70, 255]));
+        let mut ring = green.clone();
+        for y in 29..50 {
+            for x in 50..72 {
+                if !(54..=67).contains(&x) || !(33..=46).contains(&y) {
+                    ring.put_pixel(x, y, Rgba([10, 10, 10, 255]));
+                }
+            }
+        }
+        let src = estimate_source(&ring, (120, 80), &target()).unwrap();
+        let dest =
+            complementary_with_source(std::iter::once(&green), (120, 80), &target(), Some(&src));
+        assert_eq!(dest.color_rgb, src.color_rgb);
+        assert!(dest.outline_rgb.is_none());
+
+        let mut shadowed = scene([245, 245, 245], 3, false);
+        for y in 23..57 {
+            for x in 63..94 {
+                let p = shadowed.get_pixel(x, y).0;
+                if p[0] < 100 {
+                    shadowed.put_pixel(x + 3, y + 3, Rgba([90, 90, 90, 255]));
+                }
+            }
+        }
+        let measured = estimate_source(&shadowed, (120, 80), &target()).unwrap();
+        assert!(measured.shadow.is_some(), "{measured:?}");
+        assert!(measured.complementary_tags(40).contains(r"\xshad"));
+        let plain =
+            estimate_source(&scene([245, 245, 245], 3, false), (120, 80), &target()).unwrap();
+        assert!(plain.shadow.is_none());
     }
     #[test]
     fn separates_relative_weight_and_soft_edges_conservatively() {

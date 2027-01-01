@@ -1608,16 +1608,16 @@ mod tests {
         assert_eq!(plan["fits"], true, "{plan}");
         let labels = &plan["batch_results"];
         let day = &labels["1"];
-        assert_eq!(day["appearance"]["outline_rgb"], "#FAF8F4", "{day}");
+        assert!(day["appearance"].get("outline_rgb").is_none(), "{day}");
         assert!(
             day["proposal"]["raw_text"]
                 .as_str()
                 .unwrap()
-                .contains(r"\3c&HF4F8FA&")
+                .contains(r"\bord0")
         );
         assert!(labels["2"]["appearance"].get("outline_rgb").is_none());
         assert_eq!(day["target"]["y"], labels["2"]["target"]["y"]);
-        assert!(day["target"]["y"].as_u64().unwrap() >= 124);
+        assert!(day["target"]["y"].as_u64().unwrap() < 80);
         assert_eq!(
             day["target"]["x"].as_u64().unwrap() + day["target"]["width"].as_u64().unwrap() / 2,
             110
@@ -1638,13 +1638,28 @@ mod tests {
             };
             assert!(disjoint("x", "width") || disjoint("y", "height"));
         }
+        let full_frame = json!({"x":0,"y":0,"width":480,"height":270});
+        let fallback = run(json!({"target":full_frame}));
+        assert_eq!(fallback["fits"], true, "{fallback}");
+        let target = &fallback["target"];
+        assert_eq!(
+            target["x"].as_u64().unwrap() + target["width"].as_u64().unwrap() / 2,
+            240
+        );
+        assert!(target["y"].as_u64().unwrap() < 20, "{fallback}");
+        assert!(
+            fallback["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|warning| { warning.as_str().unwrap().contains("top-center placement") })
+        );
         for invalid in [
             json!({"target":left,"reference_id":2}),
             json!({"target":left,"reference_id":3}),
             json!({"target":left,"reference_id":4,"min_font_size":16}),
             json!({"target":left,"generate_mask":true}),
             json!({"target":left,"track_motion":true}),
-            json!({"target":{"x":0,"y":0,"width":480,"height":270}}),
         ] {
             let result = run(invalid);
             assert!(

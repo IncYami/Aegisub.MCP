@@ -274,12 +274,35 @@ impl Scene<'_> {
                 )?,
             );
         }
+        let mut top_fallbacks = std::collections::BTreeSet::new();
+        let top = TargetRect {
+            x: self.size.0 / 20,
+            y: self.size.1 / 24,
+            width: self.size.0 - 2 * (self.size.0 / 20),
+            height: (self.size.1 / 17)
+                .max(15)
+                .min(self.size.1 - self.size.1 / 24),
+        };
+        let mut planned = BTreeMap::new();
         if args.complementary {
-            let mut occupied: Vec<PixelRect> = reserved.iter().map(|(_, b)| b.clone()).collect();
             for ((item, member), source) in items.iter().zip(&mut members).zip(&sources) {
                 let nearby = |image: &image::RgbaImage| {
-                    let mut areas = expansion::adaptive_targets(image, self.size, source);
-                    areas.extend(expansion::complementary_targets(image, self.size, source));
+                    if source.width >= self.size.0 * 9 / 10 && source.height > self.size.1 / 3 {
+                        return Vec::new();
+                    }
+                    let mut areas = expansion::complementary_targets(image, self.size, source);
+                    if source.height <= self.size.1 / 3 {
+                        let gap = (self.size.1 / 100).max(3);
+                        areas.extend(
+                            expansion::adaptive_targets(image, self.size, source)
+                                .into_iter()
+                                .filter(|area| {
+                                    source.y.abs_diff(area.y + area.height) <= gap
+                                        || area.y.abs_diff(source.y + source.height) <= gap
+                                }),
+                        );
+                    }
+                    areas.sort_by_key(|area| area.y + area.height > source.y);
                     areas
                 };
                 let mut candidates = nearby(&frame);
@@ -296,37 +319,44 @@ impl Scene<'_> {
                         &frames,
                     );
                 }
-                let mut selected = None;
-                for area in candidates {
-                    let b = pixels(&area);
-                    if occupied
-                        .iter()
+                let available = |area: &TargetRect| {
+                    let b = pixels(area);
+                    !planned
+                        .values()
                         .any(|r| collision::intersects(r, &b, args.collision_padding))
-                        || !collision::hits(&b, &obstacles[&item.event_id], args.collision_padding)
+                        && collision::hits(&b, &obstacles[&item.event_id], args.collision_padding)
                             .is_empty()
-                    {
-                        continue;
-                    }
-                    if item.match_typography.unwrap_or(true) {
-                        appearances.insert(
-                            item.event_id,
-                            typography::complementary(
-                                std::iter::once(&frame).chain(cache.values()),
-                                self.size,
-                                &area,
-                            ),
-                        );
-                    }
-                    occupied.push(b);
-                    selected = Some(area);
-                    break;
-                }
-                member.target = selected.ok_or_else(|| {
-                    error(format!(
-                        "Event {}: no clear area near the original lettering",
+                };
+                member.target = if let Some(area) = candidates.into_iter().find(|area| {
+                    let bounds = pixels(area);
+                    available(area)
+                        && !reserved.iter().any(|(_, original)| {
+                            collision::intersects(original, &bounds, args.collision_padding)
+                        })
+                }) {
+                    area
+                } else if available(&top) {
+                    top_fallbacks.insert(item.event_id);
+                    top.clone()
+                } else {
+                    return Err(error(format!(
+                        "Event {}: no clear local or top-center area fits the sign",
                         item.event_id
-                    ))
-                })?;
+                    )));
+                };
+                planned.insert(item.event_id, pixels(&member.target));
+                if item.match_typography.unwrap_or(true) {
+                    let source_style = (!top_fallbacks.contains(&item.event_id))
+                        .then(|| typography::estimate_source(&frame, self.size, source))
+                        .flatten();
+                    let appearance = typography::complementary_with_source(
+                        std::iter::once(&frame).chain(cache.values()),
+                        self.size,
+                        &member.target,
+                        source_style.as_ref(),
+                    );
+                    appearances.insert(item.event_id, appearance);
+                }
             }
         } else {
             for (id, rect) in &reserved {
@@ -338,10 +368,9 @@ impl Scene<'_> {
                 }
             }
         }
-        drop(cache);
         let mut results = BTreeMap::new();
         for indices in groups {
-            let group: Vec<_> = indices.iter().map(|&i| members[i].clone()).collect();
+            let mut group: Vec<_> = indices.iter().map(|&i| members[i].clone()).collect();
             let mut templates = group
                 .iter()
                 .filter_map(|member| references.get(&member.event_id));
@@ -373,30 +402,85 @@ impl Scene<'_> {
             } else {
                 None
             };
-            let blocked = |id, b: &PixelRect| {
-                !collision::hits(b, &obstacles[&id], args.collision_padding).is_empty()
-                    || reserved.iter().any(|(other, mask)| {
-                        (args.complementary || *other != id) && collision::intersects(mask, b, 0)
-                    })
-                    || results.values().any(|prior: &Placement| {
-                        collision::intersects(&prior.bounds, b, args.collision_padding)
-                    })
-            };
             let variant_draw =
                 |id, raw: &str, time| self.draw_sign(id, raw, time, variant.as_ref());
-            let Some((mut proposals, bounds)) = fit_group(
-                args,
-                self,
-                &group,
-                GroupStyle {
-                    variant: variant.as_ref(),
-                    reference,
-                },
-                &appearances,
-                blocked,
-                &variant_draw,
-            )?
-            else {
+            let fit = |group: &[GroupTarget],
+                       appearances: &BTreeMap<_, _>,
+                       top_fallbacks: &std::collections::BTreeSet<usize>| {
+                let blocked = |id, b: &PixelRect| {
+                    !collision::hits(b, &obstacles[&id], args.collision_padding).is_empty()
+                        || reserved.iter().any(|(other, mask)| {
+                            let protect = if args.complementary {
+                                !top_fallbacks.contains(&id)
+                            } else {
+                                *other != id
+                            };
+                            protect && collision::intersects(mask, b, 0)
+                        })
+                        || results.values().any(|prior: &Placement| {
+                            collision::intersects(&prior.bounds, b, args.collision_padding)
+                        })
+                };
+                fit_group(
+                    args,
+                    self,
+                    group,
+                    GroupStyle {
+                        variant: variant.as_ref(),
+                        reference,
+                    },
+                    appearances,
+                    blocked,
+                    &variant_draw,
+                )
+            };
+            let mut fitted = fit(&group, &appearances, &top_fallbacks)?;
+            if fitted.is_none() && args.complementary {
+                let top_bounds = pixels(&top);
+                for (position, &index) in indices.iter().enumerate() {
+                    let item = &items[index];
+                    let id = item.event_id;
+                    if top_fallbacks.contains(&id)
+                        || planned.iter().any(|(&other, bounds)| {
+                            other != id
+                                && collision::intersects(
+                                    bounds,
+                                    &top_bounds,
+                                    args.collision_padding,
+                                )
+                        })
+                    {
+                        continue;
+                    }
+                    let old_target = std::mem::replace(&mut group[position].target, top.clone());
+                    let old_appearance = appearances.remove(&id);
+                    if item.match_typography.unwrap_or(true) {
+                        appearances.insert(
+                            id,
+                            typography::complementary_with_source(
+                                std::iter::once(&frame).chain(cache.values()),
+                                self.size,
+                                &top,
+                                None,
+                            ),
+                        );
+                    }
+                    top_fallbacks.insert(id);
+                    fitted = fit(&group, &appearances, &top_fallbacks)?;
+                    if fitted.is_some() {
+                        members[index].target = top.clone();
+                        planned.insert(id, top_bounds.clone());
+                        break;
+                    }
+                    top_fallbacks.remove(&id);
+                    appearances.remove(&id);
+                    if let Some(old_appearance) = old_appearance {
+                        appearances.insert(id, old_appearance);
+                    }
+                    group[position].target = old_target;
+                }
+            }
+            let Some((mut proposals, bounds)) = fitted else {
                 let ids: Vec<_> = group.iter().map(|g| g.event_id).collect();
                 return Err(error(format!(
                     "No safe fit for events {ids:?}. Check targets, spacing and font limits."
@@ -404,6 +488,9 @@ impl Scene<'_> {
             };
             for (index, bounds) in indices.into_iter().zip(bounds) {
                 let id = items[index].event_id;
+                if top_fallbacks.contains(&id) {
+                    warnings.push(format!("Event {id}: used top-center placement. Preview the lettering over the artwork."));
+                }
                 if let Some(reference) = reference
                     && proposals[&id].font_size != reference.font_size
                 {

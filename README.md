@@ -459,9 +459,10 @@ For example, add these fields to a request with the ASS path, revision, and even
 For a batch, use `region_id` or `mask_target` for each source. Omit the item `target`.
 Do not combine complementary placement with masks or motion tracking.
 Compare `source_target` with the proposed `target` and rendered `bounds`. Check each entry in `batch_results` for a batch.
-The server prefers centered text below the original and keeps candidate text about four percent inside the frame edges.
-It can add a contrasting outline across light and dark artwork or when sampled backgrounds fall in a mid-luminance range.
-If necessary, it checks above the original, horizontal edge bands, and other nearby areas.
+The server prefers text directly above each original sign when nearby space is clear.
+It preserves detected source ink and measurable shadow when the estimates are reliable and legible, and adds a thin contrasting outline only when needed.
+If no nearby area fits, it tries a simple centered title area at the top of the frame.
+This fallback can cross baked artwork but still avoids existing ASS signs.
 For a batch, check `appearance.outline_rgb` and the proposed ASS tags. Set `match_typography: false` to keep the style.
 The server proposes text only. Preview the composite before applying it.
 See the [placement workflow](templates/skills/subtitle-typesetting/references/files.md#place-text-near-the-original).
