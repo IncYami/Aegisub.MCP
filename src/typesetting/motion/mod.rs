@@ -5,6 +5,7 @@ use crate::typesetting::TargetRect;
 use crate::typesetting::detection::{self, Sign};
 use crate::video::render;
 mod fit;
+pub(super) mod placement;
 mod tracking;
 use image::RgbaImage;
 use serde::Serialize;
@@ -135,7 +136,7 @@ pub(super) fn track(
     anchor: u64,
     first: &Sign,
     frame: &RgbaImage,
-) -> Result<Report> {
+) -> Result<(Report, Vec<RgbaImage>)> {
     let (start, end) = interval;
     if first.score < 0.65 || first.contrast < 1.5 {
         return Err(error("Choose a clearer reference frame for tracking"));
@@ -143,6 +144,8 @@ pub(super) fn track(
     let times = schedule(start, end, anchor)?;
     let index = times.iter().position(|&t| t == anchor).unwrap();
     let anchor_point = point(frame, first, size, anchor - start)?;
+    // Reuse decoded samples for appearance and fallback checks. Keep images out of the MCP result.
+    let mut frames = std::collections::BTreeMap::from([(anchor, frame.clone())]);
     let mut observations = vec![(anchor_point, first.target.clone())];
     let mut patch_observations = observations.clone();
     let anchor_center = (
@@ -151,7 +154,7 @@ pub(super) fn track(
     );
     for direction in [-1isize, 1] {
         let mut prev = first.clone();
-        let mut previous_image = None;
+
         let mut velocity = (0., 0.);
         let mut previous_time = anchor;
         let mut previous_frame_time = anchor;
@@ -176,7 +179,7 @@ pub(super) fn track(
                 frame.width(),
                 frame.height(),
             )?;
-            let previous = previous_image.as_ref().unwrap_or(frame);
+            let previous = &frames[&previous_frame_time];
             if tracking::scene_cut(previous, &image) {
                 let middle_time =
                     previous_frame_time.min(time) + time.abs_diff(previous_frame_time) / 2;
@@ -194,6 +197,8 @@ pub(super) fn track(
                     )));
                 }
             }
+            frames.insert(time, image);
+            let image = &frames[&time];
             previous_frame_time = time;
             let dt = time.abs_diff(patch_time) as f64;
             let predicted_patch = (
@@ -207,7 +212,7 @@ pub(super) fn track(
                 (width * 0.09 * dt / 1000.).clamp(width * 0.035, width * 0.20)
             };
             if let Some(center) =
-                tracking::match_patch(frame, &image, size, first, predicted_patch, radius)
+                tracking::match_patch(frame, image, size, first, predicted_patch, radius)
             {
                 let (dx, dy) = (center.0 - anchor_center.0, center.1 - anchor_center.1);
                 if let Some(target) = shifted_target(&first.target, size, dx, dy) {
@@ -228,7 +233,7 @@ pub(super) fn track(
                     patch_time = time;
                 }
             }
-            let candidates = detection::signs(&image, size);
+            let candidates = detection::signs(image, size);
             let center = |s: &Sign| {
                 (
                     s.target.x as f64 + s.target.width as f64 / 2.,
@@ -243,7 +248,6 @@ pub(super) fn track(
                 Err(_) => {
                     // Keep the last confirmed identity and velocity. A later
                     // candidate must still pass the normal identity matcher.
-                    previous_image = Some(image);
                     continue;
                 }
             };
@@ -251,10 +255,8 @@ pub(super) fn track(
             let (nx, ny) = center(sign);
             velocity = ((nx - x) / dt, (ny - y) / dt);
             previous_time = time;
-            previous_image = Some(image);
             prev = sign.clone();
-            if let Ok(measured) = point(previous_image.as_ref().unwrap(), sign, size, time - start)
-            {
+            if let Ok(measured) = point(image, sign, size, time - start) {
                 observations.push((measured, sign.target.clone()));
             }
         }
@@ -286,7 +288,7 @@ pub(super) fn track(
         observations
     };
     let (points, targets): (Vec<_>, Vec<_>) = evidence.into_iter().unzip();
-    let samples = points
+    let samples: Vec<Sample> = points
         .iter()
         .zip(targets)
         .map(|(point, target)| Sample {
@@ -304,25 +306,35 @@ pub(super) fn track(
                 points.len()
             )
         };
-        return Ok(Report {
-            tags: String::new(),
-            supported: false,
-            warning: Some(warning),
-            moving: false,
-            transforming: false,
-            max_error_px: 0.0,
-            samples,
-        });
+        return Ok((
+            Report {
+                tags: String::new(),
+                supported: false,
+                warning: Some(warning),
+                moving: false,
+                transforming: false,
+                max_error_px: 0.0,
+                samples,
+            },
+            Vec::new(),
+        ));
     };
-    Ok(Report {
-        tags: model.tags,
-        supported: true,
-        warning: None,
-        moving: model.moving,
-        transforming: model.transforming,
-        max_error_px: model.max_error,
-        samples,
-    })
+    let matched = samples
+        .iter()
+        .map(|s| frames.remove(&s.time_ms).expect("tracked frame"))
+        .collect();
+    Ok((
+        Report {
+            tags: model.tags,
+            supported: true,
+            warning: None,
+            moving: model.moving,
+            transforming: model.transforming,
+            max_error_px: model.max_error,
+            samples,
+        },
+        matched,
+    ))
 }
 
 #[cfg(test)]

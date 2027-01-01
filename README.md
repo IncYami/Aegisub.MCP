@@ -610,6 +610,12 @@ The tracker checks seven times in both directions from the reference frame. It c
 It estimates linear displacement, rotation and uniform zoom. Stationary signs use `\pos`. Moving signs use `\move`.
 A change in tilt or scale uses one `\t` with event-relative times.
 The `motion` report lists sample times and rectangles. `max_error_px` gives the largest per-axis position residual in script pixels.
+For unmasked linear motion without rotation or zoom, the server looks for a stable band above the source lettering, then below it.
+It keeps the same velocity. Check `source_target` against `target` and use the complete `proposal.raw_text`.
+The original `motion.tags` describe the tracked source. The proposed position can differ.
+The server samples each destination and keeps one ink color across the shot. It preserves readable source ink.
+If contrast falls below 4.5 to 1 over more than one fifth of a sample, it tests light and dark alternatives.
+It adds an outline if neither alternative passes every sample. This check estimates contrast from the video before rendering the text.
 A proposal must fit at all confirmed samples. The ordinary `bounds` field describes the reference sample. Preview gaps and interval edges before applying the proposal.
 If motion is supported but text does not fit near the source for the full track, the server tries a fixed top-center proposal. It checks the top area against every confirmed video sample and active sign collisions. The proposal uses uppercase text and an ink with sampled contrast. It does not use a moving mask, so the source lettering remains visible. Check the complete shot before applying it.
 Tracking stops for suspected cuts, lost or ambiguous matches, or inconsistent trajectories. Check the source before changing the interval.

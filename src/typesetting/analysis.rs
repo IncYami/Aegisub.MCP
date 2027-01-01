@@ -329,13 +329,13 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
         None
     };
     let uncertain = temporal.as_ref().is_some_and(|r| r.warning.is_some());
-    let motion = if args.track_motion && !uncertain {
+    let (motion, tracked_frames) = if args.track_motion && !uncertain {
         let (Some(video), Some(first), Some(frame)) =
             (args.video_path.as_deref(), selected, frame.as_ref())
         else {
             return Err(error("Select a video region to track"));
         };
-        Some(motion::track(
+        let (report, images) = motion::track(
             video,
             args.offset_ms,
             size,
@@ -343,9 +343,10 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
             sample_ms,
             first,
             frame,
-        )?)
+        )?;
+        (Some(report), images)
     } else {
-        None
+        (None, Vec::new())
     };
     let unsupported_motion = uncertain || motion.as_ref().is_some_and(|track| !track.supported);
     if let Some(warning) = motion.as_ref().and_then(|track| track.warning.as_ref()) {
@@ -380,6 +381,42 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
             Err(reason) => warnings.push(format!("No mask proposed. {reason}")),
         }
     }
+    // Keep source evidence unchanged. Fit translated text in a separate band
+    // that follows the same trajectory when the original remains visible.
+    let moving = motion.as_ref().filter(|m| {
+        m.supported && m.moving && mask.is_none() && matches!(args.mode, TypesettingMode::Create)
+    });
+    let nearby = moving.and_then(|m| motion::placement::nearby(m, size, (start, end)));
+    let targets = |i: usize, s: &motion::Sample| {
+        nearby
+            .as_ref()
+            .map_or_else(|| s.target.clone(), |(_, rects)| rects[i].clone())
+    };
+    let source_target = nearby.as_ref().map(|_| t.clone());
+    let t = if let (Some((_, rects)), Some(track)) = (&nearby, moving) {
+        let i = track
+            .samples
+            .iter()
+            .position(|s| s.time_ms == sample_ms)
+            .ok_or_else(|| error("Missing motion anchor"))?;
+        &rects[i]
+    } else {
+        t
+    };
+    let appearance = moving.map(|track| {
+        let rects = track
+            .samples
+            .iter()
+            .enumerate()
+            .map(|(i, s)| targets(i, s))
+            .collect::<Vec<_>>();
+        let source = selected.map(|s| s.foreground_rgb.as_str());
+        let mut ink = typography::choose_ink(tracked_frames.iter().zip(&rects), size, source);
+        if let (Some(rect), Some(image)) = (&source_target, frame.as_ref()) {
+            ink.shadow = typography::estimate_source(image, size, rect).and_then(|a| a.shadow);
+        }
+        ink
+    });
     drop(frame);
     let draw = |id, raw: &str, time| plan.draw_sign(id, raw, time, None);
     let pad = args.collision_padding;
@@ -454,10 +491,15 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
             .find(|s| s.name.eq_ignore_ascii_case(&event.style))
             .ok_or_else(|| error("Missing event style"))?;
         let (mut prefix, tag, suffix, original) = candidate(&event.raw_text, t, args.mode)?;
+
         if let Some(sign) = selected {
             if let Some(track) = &motion {
                 let color = sign.ass_tags.split("\\frz").next().unwrap_or_default();
-                prefix = format!("{{\\an5\\q2{color}{}", track.tags);
+                let tags = nearby
+                    .as_ref()
+                    .map_or(track.tags.as_str(), |(tags, _)| tags.as_str());
+                let ink = if moving.is_some() { "" } else { color };
+                prefix = format!(r"{{\an5\q2{ink}{tags}");
             } else {
                 prefix.push_str(&sign.ass_tags);
             }
@@ -500,7 +542,11 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
             let mut blocked = std::collections::BTreeSet::new();
             let mut trial = |font_size: u32, scale_x: Option<u32>| -> Result<Option<_>> {
                 let scale = scale_x.map(|x| format!("\\fscx{x}")).unwrap_or_default();
-                let mut raw_text = format!("{prefix}{tag}{font_size}{scale}{suffix}");
+                let ink = appearance
+                    .as_ref()
+                    .map(|a| a.complementary_tags(font_size))
+                    .unwrap_or_default();
+                let mut raw_text = format!("{prefix}{ink}{tag}{font_size}{scale}{suffix}");
                 let Some(mut b) = alpha_bounds(&draw(event.id, &raw_text, sample_ms)?).filter(fits)
                 else {
                     return Ok(None);
@@ -540,7 +586,13 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
                     b,
                 )))
             };
-            let mut best = largest(lo, hi, |n| trial(n, None))?;
+            let needs_top = moving.is_some_and(|m| !m.transforming && !m.tags.contains(r"\frz"))
+                && nearby.is_none();
+            let mut best = if needs_top {
+                None
+            } else {
+                largest(lo, hi, |n| trial(n, None))?
+            };
             if best.is_none()
                 && let Some(left) = args.min_scale_x
             {
@@ -555,14 +607,14 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
                 let mut valid = |raw: &str, reference: &PixelRect| -> Result<bool> {
                     // A clipped word can disappear entirely and leave a gap at the edge.
                     // Pure translation must preserve the original ink dimensions.
-                    let rigid = args.temporal && !raw.contains(r"\t(");
+                    let rigid = (args.temporal || moving.is_some()) && !raw.contains(r"\t(");
                     let intact = |b: &PixelRect| {
                         !edge(b, size)
                             && (!rigid
                                 || (b.width.abs_diff(reference.width) <= 2
                                     && b.height.abs_diff(reference.height) <= 2))
                     };
-                    if args.temporal {
+                    if args.temporal || moving.is_some() {
                         for time in [start, end - 1] {
                             if !alpha_bounds(&draw(event.id, raw, time)?)
                                 .is_some_and(|b| intact(&b))
@@ -571,13 +623,13 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
                             }
                         }
                     }
-                    for sample in &track.samples {
+                    for (i, sample) in track.samples.iter().enumerate() {
                         if sample.time_ms == sample_ms {
                             continue;
                         }
                         let check = draw(event.id, raw, sample.time_ms)?;
                         if !alpha_bounds(&check)
-                            .is_some_and(|b| within(&b, &sample.target) && intact(&b))
+                            .is_some_and(|b| within(&b, &targets(i, sample)) && intact(&b))
                         {
                             return Ok(false);
                         }
@@ -610,23 +662,7 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
             {
                 let top = top_center_target(size);
                 let (x, y) = (top.x + top.width / 2, top.y + top.height / 2);
-                let track = motion.as_ref().unwrap();
-                let video = args.video_path.as_deref().unwrap();
-                let top_frames = track
-                    .samples
-                    .iter()
-                    .map(|sample| {
-                        render::render(
-                            Some(video),
-                            None,
-                            sample.time_ms,
-                            args.offset_ms,
-                            size.0,
-                            size.1,
-                        )
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                let appearance = typography::complementary(top_frames.iter(), size, &top);
+                let appearance = typography::complementary(tracked_frames.iter(), size, &top);
                 let variant_tags = chosen_variant
                     .as_ref()
                     .map_or_else(String::new, |variant| variant.tags());
@@ -695,7 +731,7 @@ pub fn analyze_typesetting(mut args: TypesettingArgs) -> Result<TypesettingResul
         event_id: event.id,
         mode: args.mode,
         target: Some(output_target),
-        source_target: None,
+        source_target,
         fits: output_fits,
         motion,
         mask,

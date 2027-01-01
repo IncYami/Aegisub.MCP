@@ -75,6 +75,10 @@ Use this option for static signs when the original must stay visible. Prefer it 
 - For one shot between 250 ms and 15 seconds, set `track_motion: true` with `video_path`. Omit `target` and `min_scale_x`.
 - Inspect the region first. Use the same sample, offset and region for `create`. Keep approved wording and timing.
 - Check the confirmed targets in `motion.samples`. Use motion tags only when `motion.supported` is true.
+- For an unmasked moving sign, check the destination above or below the source. Compare `target` with `source_target` when present.
+  Use the complete `proposal.raw_text`. The motion report describes the source and can have a different position.
+  Check the first and last visible frames, bright artwork, and passing shadows. Keep one color throughout the shot.
+  Verify the outline where contrast changes. If the text cannot fit along the track, review the fixed top-center proposal.
 - If tracking fails, check cuts, occlusions and competing regions. Never force a match or split the event without authorization.
 - Render the approved edit again. Check the full interval when possible. Never apply tracking during translation alone.
 

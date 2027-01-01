@@ -77,6 +77,18 @@ pub(super) fn complementary<'a>(
     size: (u32, u32),
     area: &TargetRect,
 ) -> Appearance {
+    choose_ink(frames.map(|frame| (frame, area)), size, None)
+}
+
+/// Compare every destination against the same three inks. A single dark
+/// frame must not be hidden by a bright average over the whole shot.
+pub(super) fn choose_ink<'a, 'b>(
+    samples: impl Iterator<Item = (&'a RgbaImage, &'b TargetRect)>,
+    size: (u32, u32),
+    source: Option<&str>,
+) -> Appearance {
+    let original = source.and_then(parse_rgb);
+    let mut worst_source = 0;
     const DARK: &str = "#181512";
     const LIGHT: &str = "#FAF8F4";
     let mut worst_dark = 0;
@@ -85,7 +97,8 @@ pub(super) fn complementary<'a>(
     let dark_rgb = [24, 21, 18];
     let light_rgb = [250, 248, 244];
     let sample_count = 32 * 12;
-    for frame in frames {
+    for (frame, area) in samples {
+        let mut failed = 0;
         let mut dark = 0;
         let mut light = 0;
         for j in 0..12 {
@@ -100,11 +113,24 @@ pub(super) fn complementary<'a>(
                 let luma = (3 * i32::from(r) + 6 * i32::from(g) + i32::from(b)) / 10;
                 dark += i32::from(contrast_ratio(dark_rgb, [r, g, b]) < 4.5);
                 light += i32::from(contrast_ratio(light_rgb, [r, g, b]) < 4.5);
+                if let Some(ink) = original {
+                    failed += i32::from(contrast_ratio(ink, [r, g, b]) < 4.5);
+                }
                 balance += luma - 124;
             }
         }
+        worst_source = worst_source.max(failed);
         worst_dark = worst_dark.max(dark);
         worst_light = worst_light.max(light);
+    }
+    if let Some(ink) = source.filter(|_| original.is_some() && worst_source * 5 <= sample_count) {
+        return Appearance {
+            color_rgb: ink.into(),
+            outline_rgb: None,
+            bold: false,
+            blur: 0.0,
+            shadow: None,
+        };
     }
     let dark_pass = worst_dark * 5 <= sample_count;
     let light_pass = worst_light * 5 <= sample_count;
@@ -584,6 +610,28 @@ mod tests {
         let uncertain = style(vec![&gray]);
         assert!(uncertain.outline_rgb.is_some());
         assert!(uncertain.complementary_tags(60).contains(r"\bord2.0"));
+    }
+
+    #[test]
+    fn moving_ink_accounts_for_a_single_low_contrast_frame() {
+        let rect = target();
+        let light = RgbaImage::from_pixel(120, 80, Rgba([225, 220, 210, 255]));
+        let dark = RgbaImage::from_pixel(120, 80, Rgba([75, 38, 12, 255]));
+        let choose = |images: Vec<&RgbaImage>| {
+            choose_ink(
+                images.into_iter().map(|f| (f, &rect)),
+                (120, 80),
+                Some("#182030"),
+            )
+        };
+        let clean = choose(vec![&light]);
+        assert_eq!(clean.color_rgb, "#182030");
+        assert!(clean.outline_rgb.is_none());
+        let mixed = choose(vec![&light, &light, &light, &light, &light, &light, &dark]);
+        assert!(mixed.outline_rgb.is_some());
+        let changed = choose(vec![&dark]);
+        assert_eq!(changed.color_rgb, "#FAF8F4");
+        assert!(changed.outline_rgb.is_none());
     }
 
     #[test]
