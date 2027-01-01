@@ -22,6 +22,7 @@ Keep existing master fonts when you translate an approved composition.
 | Condensed headings | Teko |
 | Short, heavy headlines | Caacupe One |
 | Casual handwriting | Indie Flower |
+| Comic lettering and speech bubbles | Comic Relief |
 | Bold felt-tip lettering | Permanent Marker |
 | Fixed-width interfaces | Roboto Mono |
 | Japanese sans serif | Noto Sans JP |
